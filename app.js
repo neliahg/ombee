@@ -320,7 +320,7 @@
       if (med.receiver && med.receiver.name) {
         const recv = document.createElement('span');
         recv.className = 'terminal-sub';
-        recv.textContent = `מקבל: ${med.receiver.name}${med.receiver.empNo ? ` (עובד ${med.receiver.empNo})` : ''}`;
+        recv.textContent = `מקבל: ${med.receiver.name}${med.receiver.phone ? ` · טל' ${med.receiver.phone}` : ''}`;
         info.append(recv);
       }
       headerLeft.append(icon, info);
@@ -384,7 +384,7 @@
       if (entry.receiver && entry.receiver.name) {
         const recv = document.createElement('span');
         recv.className = 'history-time';
-        recv.textContent = `מקבל: ${entry.receiver.name}${entry.receiver.empNo ? ` (עובד ${entry.receiver.empNo})` : ''}`;
+        recv.textContent = `מקבל: ${entry.receiver.name}${entry.receiver.phone ? ` · טל' ${entry.receiver.phone}` : ''}`;
         info.append(recv);
       }
       if (entry.action === 'הועבר' && entry.fromEmployee) {
@@ -530,7 +530,7 @@
   const receiverFields = $('#receiverFields');
   const recvDept = $('#recvDept');
   const recvName = $('#recvName');
-  const recvEmpNo = $('#recvEmpNo');
+  const recvPhone = $('#recvPhone');
   let issueClockTimer = null;
   let deptOptions = []; // active departments, managed by the admin side
 
@@ -646,7 +646,7 @@
       : isTransfer
         ? 'אני מאשר/ת בחתימתי את קבלת המסופון בהעברה ממחלקה אחרת, ומרגע זה הוא באחריותי עד להחזרתו.'
         : 'אני מאשר/ת בחתימתי כי קיבלתי את המסופון לידיי ואני אחראי/ת עליו עד להחזרתו.';
-    scanConfirmBtn.textContent = isReturn ? 'אישור החזרה' : isTransfer ? 'אישור העברה' : 'שחרור';
+    scanConfirmBtn.textContent = isReturn ? 'אישור החזרה' : isTransfer ? 'אישור העברה' : 'מסירת מסופון';
     signBackBtn.textContent = (isReturn || isTransfer) ? 'ביטול' : 'ניקוי';
 
     // Automatic details, straight from the clock and the login session
@@ -667,7 +667,7 @@
     fillDeptSelect();
     recvDept.value = '';
     recvName.value = '';
-    recvEmpNo.value = '';
+    recvPhone.value = '';
     hideIssueError();
 
     // The inline form is always on screen; bring it into view for return/transfer
@@ -691,7 +691,7 @@
     scanConfirmBtn.disabled = !(hasSignature && receiverOk && serialOk);
   }
   recvName.addEventListener('input', updateConfirmState);
-  recvEmpNo.addEventListener('input', updateConfirmState);
+  recvPhone.addEventListener('input', updateConfirmState);
   recvDept.addEventListener('change', updateConfirmState);
   issueSerial.addEventListener('input', () => {
     resolveSerial();
@@ -797,7 +797,7 @@
     return emp.name || `קוד ${emp.code}`;
   }
 
-  // "שחרור" — the single confirmation button of the issue screen
+  // "מסירת מסופון" — the single confirmation button of the issue screen
   scanConfirmBtn.addEventListener('click', () => {
     if (!hasSignature) return;
     const resolved = resolveSerial();
@@ -822,7 +822,7 @@
     }
     const receiver = scanMode === 'return' ? null : {
       name: recvName.value.trim(),
-      empNo: recvEmpNo.value.trim(),
+      phone: recvPhone.value.trim(),
     };
     const now = Date.now();
 

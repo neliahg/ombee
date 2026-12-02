@@ -91,6 +91,9 @@
       </div>
       <p id="emptyAllTerminals" class="empty hidden">לא נמצאו מסופונים.</p>
 
+      <h3 class="report-title">מלאי וסטטוס לפי מחלקה</h3>
+      <ul id="deptInventoryList" class="dept-inv-list"></ul>
+
       <h3 class="report-title">מסופונים בשטח — פירוט וחתימות</h3>
       <ul id="terminalsList" class="meds-list"></ul>
       <p id="emptyTerminals" class="empty hidden">אין מסופונים בשטח כרגע. כשמחלקה תיקח מסופון הוא יופיע כאן.</p>
@@ -113,6 +116,12 @@
       </button>
       <input type="file" id="importFileInput" accept=".xlsx,.xls,.csv,.txt" class="hidden" />
       <p class="hint import-hint">קובץ Excel (xlsx) או CSV — עמודה ראשונה: מספר סידורי, עמודה שנייה: דגם.</p>
+
+      <form id="addTerminalForm" class="emp-add-form">
+        <input type="text" id="newTerminalSerial" placeholder="מספר סידורי" maxlength="30" autocomplete="off" />
+        <input type="text" id="newTerminalModel" placeholder="דגם (לא חובה)" maxlength="40" autocomplete="off" />
+        <button type="submit" class="primary-btn emp-add-btn">הוסף מסופון</button>
+      </form>
       <p id="importStatus" class="import-status hidden"></p>
       <ul id="inventoryList" class="history-list"></ul>
       <p id="emptyInventory" class="empty hidden">המלאי ריק. ייבא רשימת מסופונים מקובץ אקסל כדי להתחיל.</p>

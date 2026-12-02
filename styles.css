@@ -2079,3 +2079,90 @@ input.switch:checked::after { transform: translateX(-20px); }
   white-space: nowrap;
   flex-shrink: 0;
 }
+
+/* Inventory and status per department (manager side) */
+.dept-inv-list {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dept-inv-card {
+  background: var(--surface);
+  border: 1px solid var(--primary-light);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+.dept-inv-card summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 14px;
+  cursor: pointer;
+  list-style: none;
+}
+.dept-inv-card summary::-webkit-details-marker { display: none; }
+
+.dept-inv-card summary::before {
+  content: '‹';
+  font-size: 1.2rem;
+  line-height: 1;
+  color: var(--text-muted);
+  transition: transform 0.15s;
+}
+.dept-inv-card[open] summary::before { transform: rotate(-90deg); }
+
+.dept-inv-card summary:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+  border-radius: var(--radius);
+}
+
+.dept-inv-name { font-weight: 700; }
+
+.dept-inv-count {
+  color: var(--primary);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  margin-inline-end: auto;
+}
+
+.dept-inv-card.empty-dept .dept-inv-count { color: var(--text-muted); font-weight: 400; }
+
+.dept-inv-items {
+  list-style: none;
+  margin: 0;
+  padding: 0 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dept-inv-items li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.dept-inv-items li.overdue {
+  background: #fffbea;
+  border: 1px solid var(--accent);
+}
+
+.dept-inv-items li span {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+.dept-inv-items li.dept-inv-empty {
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}

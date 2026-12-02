@@ -151,6 +151,7 @@
     syncEmployeesFromActivity(state);
     refreshEmployeeNames(state);
     renderAllTerminals(state);
+    renderDeptInventory(state);
     renderStats(state);
     renderTerminals(state);
     renderHistory(state);
@@ -515,7 +516,7 @@
       const recvTd = document.createElement('td');
       recvTd.className = 'cell-name';
       recvTd.textContent = h.receiver && h.receiver.name
-        ? `${h.receiver.name}${h.receiver.empNo ? ` (${h.receiver.empNo})` : ''}`
+        ? `${h.receiver.name}${h.receiver.phone ? ` · ${h.receiver.phone}` : ''}`
         : '—';
 
       const issuerTd = document.createElement('td');
@@ -605,7 +606,7 @@
   const EXPORT_NAME = 'דו״ח מסופונים שבועי';
 
   function buildExportRows(state) {
-    const header = ['תאריך ושעה', 'פעולה', 'מספר סידורי', 'מחלקה', 'קוד מחלקה', 'שם מקבל', 'מס\' עובד מקבל', 'מנפק', 'הועבר ממחלקה'];
+    const header = ['תאריך ושעה', 'פעולה', 'מספר סידורי', 'מחלקה', 'קוד מחלקה', 'שם מקבל', 'טלפון מקבל', 'מנפק', 'הועבר ממחלקה'];
     const rows = [...state.history]
       .sort((a, b) => b.takenAt - a.takenAt)
       .map((h) => [
@@ -615,7 +616,7 @@
         employeeName(h.employee),
         (h.employee && h.employee.code) || '',
         (h.receiver && h.receiver.name) || '',
-        (h.receiver && h.receiver.empNo) || '',
+        (h.receiver && h.receiver.phone) || '',
         h.issuer ? employeeName(h.issuer) : '',
         h.fromEmployee ? employeeName(h.fromEmployee) : '',
       ]);
@@ -790,6 +791,33 @@
     importStatus.classList.toggle('error', !!isError);
   }
 
+  // ---------- Add a single terminal by hand ----------
+  const addTerminalForm = $('#addTerminalForm');
+  const newTerminalSerial = $('#newTerminalSerial');
+  const newTerminalModel = $('#newTerminalModel');
+
+  addTerminalForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const serial = newTerminalSerial.value.trim();
+    const model = newTerminalModel.value.trim();
+    if (!serial) {
+      showImportStatus('יש להזין מספר סידורי', true);
+      newTerminalSerial.focus();
+      return;
+    }
+    const data = loadState();
+    if (data.inventory.some((t) => t.serial === serial)) {
+      showImportStatus(`מסופון ${serial} כבר קיים במלאי`, true);
+      return;
+    }
+    data.inventory.push({ id: uid(), serial, model, addedAt: Date.now() });
+    saveState(data);
+    addTerminalForm.reset();
+    showImportStatus(`מסופון ${serial} נוסף למלאי`, false);
+    newTerminalSerial.focus();
+    render();
+  });
+
   importBtn.addEventListener('click', () => importFileInput.click());
 
   importFileInput.addEventListener('change', async () => {
@@ -881,6 +909,120 @@
     });
   }
 
+  // ---------- Inventory and status per department ----------
+  const deptInventoryList = $('#deptInventoryList');
+  const openDeptCards = new Set(); // keep expanded cards open across the periodic refresh
+
+  function renderDeptInventory(state) {
+    const now = Date.now();
+    const overdueMs = OVERDUE_DAYS * 24 * 60 * 60 * 1000;
+    const byDept = new Map();
+    state.meds.forEach((m) => {
+      const key = empKey(m.employee);
+      if (!byDept.has(key)) byDept.set(key, []);
+      byDept.get(key).push(m);
+    });
+
+    // Every listed department, plus any department holding terminals that is not listed
+    const depts = state.employees.map((e) => ({ key: empKey(e), emp: e, active: e.active !== false }));
+    const listed = new Set(depts.map((d) => d.key));
+    byDept.forEach((meds, key) => {
+      if (!listed.has(key)) depts.push({ key, emp: meds[0].employee, active: true });
+    });
+    depts.sort((a, b) => {
+      const diff = (byDept.get(b.key) || []).length - (byDept.get(a.key) || []).length;
+      return diff || employeeLabel(a.emp).localeCompare(employeeLabel(b.emp), 'he');
+    });
+
+    deptInventoryList.innerHTML = '';
+
+    // Warehouse: terminals in the inventory that are not out in the field
+    const outSerials = new Set(state.meds.map((m) => m.name));
+    const inStock = state.inventory.filter((t) => !outSerials.has(t.serial));
+    deptInventoryList.append(buildDeptCard({
+      key: '__warehouse__',
+      title: 'מחסן',
+      count: inStock.length,
+      chip: { text: 'במחסן', cls: '' },
+      rows: inStock.map((t) => ({ main: t.serial, sub: t.model || 'דגם לא ידוע' })),
+      emptyText: 'אין מסופונים במחסן',
+    }));
+
+    depts.forEach((d) => {
+      const meds = (byDept.get(d.key) || []).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+      const overdue = meds.filter((m) => now - (m.createdAt || now) > overdueMs).length;
+      deptInventoryList.append(buildDeptCard({
+        key: d.key,
+        title: employeeLabel(d.emp),
+        count: meds.length,
+        overdue,
+        chip: d.active ? { text: 'פעילה', cls: '' } : { text: 'לא פעילה', cls: ' inactive-chip' },
+        rows: meds.map((m) => {
+          const since = m.transferredAt || m.createdAt || now;
+          const parts = [m.model || 'מסופון', `${m.transferredAt ? 'הועבר' : 'נלקח'} ${formatDateTime(since)}`];
+          if (m.receiver && m.receiver.name) {
+            parts.push(`מקבל: ${m.receiver.name}${m.receiver.phone ? ` · טל' ${m.receiver.phone}` : ''}`);
+          }
+          return { main: m.name, sub: parts.join(' · '), overdue: now - (m.createdAt || now) > overdueMs };
+        }),
+        emptyText: 'אין מסופונים במחלקה',
+      }));
+    });
+  }
+
+  function buildDeptCard({ key, title, count, overdue = 0, chip, rows, emptyText }) {
+    const li = document.createElement('li');
+    const details = document.createElement('details');
+    details.className = 'dept-inv-card' + (count === 0 ? ' empty-dept' : '');
+    details.open = openDeptCards.has(key);
+    details.addEventListener('toggle', () => {
+      if (details.open) openDeptCards.add(key);
+      else openDeptCards.delete(key);
+    });
+
+    const summary = document.createElement('summary');
+    const name = document.createElement('span');
+    name.className = 'dept-inv-name';
+    name.textContent = title;
+    const countEl = document.createElement('span');
+    countEl.className = 'dept-inv-count';
+    countEl.textContent = count === 1 ? 'מסופון 1' : `${count} מסופונים`;
+    summary.append(name, countEl);
+    if (overdue > 0) {
+      const warn = document.createElement('span');
+      warn.className = 'status-chip out';
+      warn.textContent = `${overdue} מעל ${OVERDUE_DAYS} ימים`;
+      summary.append(warn);
+    }
+    const status = document.createElement('span');
+    status.className = 'status-chip' + chip.cls;
+    status.textContent = chip.text;
+    summary.append(status);
+    details.append(summary);
+
+    const body = document.createElement('ul');
+    body.className = 'dept-inv-items';
+    if (rows.length === 0) {
+      const empty = document.createElement('li');
+      empty.className = 'dept-inv-empty';
+      empty.textContent = emptyText;
+      body.append(empty);
+    }
+    rows.forEach((r) => {
+      const item = document.createElement('li');
+      if (r.overdue) item.className = 'overdue';
+      const main = document.createElement('strong');
+      main.textContent = r.main;
+      const sub = document.createElement('span');
+      sub.textContent = r.sub;
+      item.append(main, sub);
+      body.append(item);
+    });
+    details.append(body);
+    li.append(details);
+    return li;
+  }
+
   function renderTerminals(state) {
     terminalsList.innerHTML = '';
     if (state.meds.length === 0) {
@@ -926,7 +1068,7 @@
       if (med.receiver && med.receiver.name) {
         const recv = document.createElement('span');
         recv.className = 'terminal-sub';
-        recv.textContent = `מקבל: ${med.receiver.name}${med.receiver.empNo ? ` (עובד ${med.receiver.empNo})` : ''}`;
+        recv.textContent = `מקבל: ${med.receiver.name}${med.receiver.phone ? ` · טל' ${med.receiver.phone}` : ''}`;
         info.append(recv);
       }
       if (med.transferredFrom) {
@@ -997,7 +1139,7 @@
         ? `ממחלקת ${employeeLabel(entry.fromEmployee)} אל ${employeeLabel(entry.employee)}`
         : employeeLabel(entry.employee);
       if (entry.receiver && entry.receiver.name) {
-        who.textContent += ` · מקבל: ${entry.receiver.name}${entry.receiver.empNo ? ` (${entry.receiver.empNo})` : ''}`;
+        who.textContent += ` · מקבל: ${entry.receiver.name}${entry.receiver.phone ? ` · טל' ${entry.receiver.phone}` : ''}`;
       }
 
       const time = document.createElement('span');
