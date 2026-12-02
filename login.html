@@ -8,9 +8,8 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="מערכת לניהול מסופונים" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="icon" type="image/svg+xml" href="icon.svg" />
-  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
-  <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+  <link rel="icon" type="image/webp" sizes="192x192" href="images/icon-Terminal%20management%20system.webp" />
+  <link rel="apple-touch-icon" href="images/logo-Terminal%20management%20system.webp" />
   <link rel="stylesheet" href="styles.css" />
   <title>התחברות – מערכת לניהול מסופונים</title>
   <script>
@@ -23,7 +22,7 @@
 </head>
 <body class="login-page">
   <div id="splash" class="splash" aria-hidden="true">
-    <img src="icon-novolog-logo.png" class="splash-icon" alt="" />
+    <img src="images/icon-novolog-logo.webp" class="splash-icon" alt="" />
   </div>
   <script>
     // Hide the splash once the page has loaded (with a short branded pause and a safety timeout)
@@ -107,7 +106,7 @@
         <button type="submit" class="primary-btn login-btn">התחברות למערכת</button>
       </form>
       <div class="login-footer-brand">
-        <p>© 2026 כל הזכויות שמורות ל־<img src="novolog-logo.png" alt="Novolog" /></p>
+        <p>© 2026 כל הזכויות שמורות ל־<img src="images/novolog-logo.webp" alt="Novolog" /></p>
       </div>
     </div>
   </div>
@@ -137,7 +136,7 @@
 
       // Predefined manager accounts
       const MANAGERS = [
-        { empCode: '123456', username: 'אלמוג', password: '1234567' },
+        { empCode: '123456', username: 'NovlogAd', password: 'novolog@2026' },
       ];
       const loginForm = document.getElementById('loginForm');
       const empCode = document.getElementById('loginEmpCode');
@@ -238,7 +237,7 @@
         manager: {
           title: 'סריקת פרטי התחברות',
           hint: 'סרוק את הברקוד או קוד ה-QR שעל תג המנהל',
-          sim: 'אלמוג|1234567',
+          sim: 'NovlogAd|novolog@2026',
         },
         employee: {
           title: 'סריקת קוד מחלקה',

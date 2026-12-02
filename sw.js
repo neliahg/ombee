@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tms-v45';
+const CACHE_NAME = 'tms-v52';
 const ASSETS = [
   './',
   './index.html',
@@ -9,13 +9,11 @@ const ASSETS = [
   './app.js',
   './admin.js',
   './manifest.json',
-  './icon.svg',
-  './icon-192.png',
-  './icon-512.png',
-  './apple-touch-icon.png',
-  './icon-novolog-logo.png',
-  './novolog-logo-white.png',
-  './novolog-logo.png',
+  './images/icon-Terminal%20management%20system.webp',
+  './images/logo-Terminal%20management%20system.webp',
+  './images/icon-novolog-logo.webp',
+  './images/novolog-logo-white.webp',
+  './images/novolog-logo.webp',
 ];
 
 self.addEventListener('install', (event) => {

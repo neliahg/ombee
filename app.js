@@ -1130,18 +1130,18 @@
         navigator.serviceWorker.ready.then((reg) => {
           reg.showNotification(title, {
             body,
-            icon: 'icons/icon-192.png',
-            badge: 'icons/icon-192.png',
+            icon: 'images/icon-Terminal%20management%20system.webp',
+            badge: 'images/icon-Terminal%20management%20system.webp',
             tag: 'med-reminder',
             renotify: true,
             vibrate: [300, 150, 300, 150, 300],
             requireInteraction: true,
           });
         }).catch(() => {
-          new Notification(title, { body, icon: 'icons/icon-192.png' });
+          new Notification(title, { body, icon: 'images/icon-Terminal%20management%20system.webp' });
         });
       } else {
-        new Notification(title, { body, icon: 'icons/icon-192.png' });
+        new Notification(title, { body, icon: 'images/icon-Terminal%20management%20system.webp' });
       }
     } catch {}
   }
