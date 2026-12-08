@@ -64,8 +64,11 @@
     if (!data.ok) {
       if (data.error === 'SESSION_EXPIRED') {
         clearSession();
-        location.replace('login.html');
-        throw new Error('פג תוקף ההתחברות – יש להתחבר מחדש');
+        // Send the user to the login page only from inside the app, never from the
+        // login page itself – otherwise a server that rejects a request loops forever.
+        const onLogin = /login\.html$/.test(location.pathname) || !(session && session.token);
+        if (!onLogin) location.replace('login.html');
+        throw new Error(onLogin ? 'השרת לא זיהה את הבקשה – ייתכן שהסקריפט לא עודכן' : 'פג תוקף ההתחברות – יש להתחבר מחדש');
       }
       throw new Error(data.error || 'שגיאה לא ידועה');
     }

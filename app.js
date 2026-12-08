@@ -538,9 +538,11 @@
       navigator.serviceWorker.register('sw.js').then((reg) => {
         setInterval(() => reg.update().catch(() => {}), 10 * 60 * 1000);
       }).catch(() => {});
+      // The very first install also fires controllerchange – only a real update needs a reload
+      const hadController = !!navigator.serviceWorker.controller;
       let refreshing = false;
       navigator.serviceWorker.addEventListener('controllerchange', () => {
-        if (refreshing) return;
+        if (refreshing || !hadController) return;
         if (formIsDirty()) { reloadPending = true; return; }
         refreshing = true;
         location.reload();
