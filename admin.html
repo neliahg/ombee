@@ -187,6 +187,7 @@
     </section>
 
     <section id="tab-employees" class="tab-panel">
+      <h3 class="report-title">מחלקות</h3>
       <button id="importEmpBtn" class="primary-btn scan-cta" type="button">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
@@ -222,6 +223,28 @@
         </table>
       </div>
       <p id="emptyEmployees" class="empty hidden">אין מחלקות ברשימה. ייבא קובץ אקסל או הוסף מחלקה ידנית.</p>
+
+      <h3 class="report-title">מנהלים</h3>
+      <form id="addAdminForm" class="emp-add-form">
+        <input type="text" id="newAdminName" placeholder="שם מלא" maxlength="40" autocomplete="off" />
+        <input type="text" id="newAdminUser" placeholder="שם משתמש" maxlength="40" autocomplete="off" dir="ltr" />
+        <input type="text" id="newAdminPassword" placeholder="סיסמה" maxlength="40" autocomplete="off" />
+        <button type="submit" class="primary-btn emp-add-btn">הוסף מנהל</button>
+      </form>
+      <p id="adminStatus" class="import-status hidden"></p>
+      <div class="table-wrap">
+        <table class="data-table" id="adminsTable">
+          <thead>
+            <tr>
+              <th>שם מלא</th>
+              <th>שם משתמש</th>
+              <th>סטטוס</th>
+              <th aria-label="פעולות"></th>
+            </tr>
+          </thead>
+          <tbody id="adminsTbody"></tbody>
+        </table>
+      </div>
     </section>
   </main>
 
@@ -270,7 +293,7 @@
         <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
         <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
       </svg>
-      <span class="nav-label">מחלקות</span>
+      <span class="nav-label">משתמשים</span>
     </button>
   </nav>
 
@@ -287,6 +310,24 @@
       <div class="modal-actions">
         <button type="button" id="sigViewClose" class="primary-btn">סגור</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Set password dialog -->
+  <div id="passwordModal" class="modal hidden">
+    <div class="modal-content small">
+      <button type="button" class="modal-close" data-close="passwordModal" aria-label="סגור">×</button>
+      <h2 id="pwTitle">סיסמה חדשה</h2>
+      <form id="pwForm">
+        <label>סיסמה חדשה
+          <input type="text" id="pwInput" maxlength="40" autocomplete="off" />
+        </label>
+        <p id="pwError" class="issue-error hidden"></p>
+        <div class="modal-actions">
+          <button type="button" id="pwCancel" class="ghost-btn">ביטול</button>
+          <button type="submit" id="pwSave" class="primary-btn">שמור</button>
+        </div>
+      </form>
     </div>
   </div>
 

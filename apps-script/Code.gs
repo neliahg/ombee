@@ -72,6 +72,12 @@ function handle_(req) {
     case 'importDepartments': managerOnly(); return withLock_(() => importDepartments_(req.rows || [], false));
     case 'setDepartmentActive': managerOnly(); return withLock_(() => setDepartmentActive_(req.id, req.active));
     case 'removeDepartment': managerOnly(); return withLock_(() => removeDepartment_(req.id));
+    case 'setDepartmentPassword': managerOnly(); return withLock_(() => setPassword_('Departments', 'dept_id', req.id, req.password));
+
+    case 'listAdmins': managerOnly(); return listAdmins_();
+    case 'addAdmin': managerOnly(); return withLock_(() => addAdmin_(req));
+    case 'setAdminActive': managerOnly(); return withLock_(() => setAdminActive_(session, req.id, req.active));
+    case 'setAdminPassword': managerOnly(); return withLock_(() => setPassword_('Admins', 'admin_id', req.id, req.password));
     default: throw new Error('פעולה לא מוכרת: ' + action);
   }
 }
@@ -129,6 +135,11 @@ function getSession_(token) {
   if (!raw) return null;
   const s = JSON.parse(raw);
   if (s.exp < Date.now()) { deleteSession_(token); return null; }
+  // A deactivated or deleted account is signed out on its next request
+  const table = s.role === 'manager' ? readTable_('Admins') : readTable_('Departments');
+  const idCol = s.role === 'manager' ? 'admin_id' : 'dept_id';
+  const rec = table.find((r) => String(r[idCol]) === s.id);
+  if (!rec || !isActive_(rec.active)) { deleteSession_(token); return null; }
   return s;
 }
 
@@ -360,6 +371,60 @@ function removeDepartment_(id) {
     String(m.from_department_id) === String(id) || String(m.to_department_id) === String(id));
   if (used) throw new Error('למחלקה יש היסטוריית תנועות – אפשר רק להפוך אותה ללא פעילה');
   SpreadsheetApp.getActive().getSheetByName('Departments').deleteRow(dept._row);
+  return {};
+}
+
+// ---------- Managers ----------
+
+function listAdmins_() {
+  return {
+    admins: readTable_('Admins').map((a) => ({
+      id: String(a.admin_id), username: String(a.username), fullName: String(a.full_name),
+      active: isActive_(a.active), createdAt: ts_(a.created_at),
+    })),
+  };
+}
+
+function addAdmin_(req) {
+  const username = String(req.username || '').trim();
+  const password = String(req.password || '').trim();
+  const fullName = String(req.fullName || '').trim();
+  if (!username || !password) throw new Error('יש להזין שם משתמש וסיסמה');
+  if (password.length < 4) throw new Error('הסיסמה צריכה להכיל לפחות 4 תווים');
+  const admins = readTable_('Admins');
+  if (admins.some((a) => String(a.username).trim().toLowerCase() === username.toLowerCase())) {
+    throw new Error('שם המשתמש ' + username + ' כבר קיים');
+  }
+  const nextNum = admins.reduce((max, a) => {
+    const n = parseInt(String(a.admin_id).replace(/\D/g, ''), 10);
+    return isNaN(n) ? max : Math.max(max, n);
+  }, 0) + 1;
+  appendRow_('Admins', {
+    admin_id: 'A' + ('00' + nextNum).slice(-3), username: username, password: password,
+    full_name: fullName || username, active: true, created_at: new Date(),
+  });
+  return {};
+}
+
+function setAdminActive_(session, id, active) {
+  const admins = readTable_('Admins');
+  const admin = admins.find((a) => String(a.admin_id) === String(id));
+  if (!admin) throw new Error('המנהל לא נמצא');
+  if (!active) {
+    if (String(id) === session.id) throw new Error('לא ניתן להשבית את המשתמש שאיתו התחברת');
+    const othersActive = admins.filter((a) => isActive_(a.active) && String(a.admin_id) !== String(id)).length;
+    if (othersActive === 0) throw new Error('חייב להישאר לפחות מנהל פעיל אחד');
+  }
+  updateRow_('Admins', admin._row, { active: !!active });
+  return {};
+}
+
+function setPassword_(tab, idCol, id, password) {
+  const pw = String(password || '').trim();
+  if (pw.length < 4) throw new Error('הסיסמה צריכה להכיל לפחות 4 תווים');
+  const rec = readTable_(tab).find((r) => String(r[idCol]) === String(id));
+  if (!rec) throw new Error('המשתמש לא נמצא');
+  updateRow_(tab, rec._row, { password: pw });
   return {};
 }
 

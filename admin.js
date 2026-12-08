@@ -3,6 +3,7 @@
 
   const db = window.TMS_DB;
   let current = { meds: [], history: [], inventory: [], employees: [] };
+  let admins = [];
 
   const $ = (sel) => document.querySelector(sel);
   const terminalsList = $('#terminalsList');
@@ -72,7 +73,7 @@
 
   async function reload() {
     try {
-      current = await db.load();
+      [current, admins] = await Promise.all([db.load(), db.listAdmins()]);
     } catch (err) {
       showImportStatus(err.message, true);
       return;
@@ -170,6 +171,7 @@
     renderInventory(state);
     renderReports(state);
     renderEmployees(state);
+    renderAdmins();
   }
 
   // ---------- Employees ----------
@@ -282,12 +284,138 @@
           mutate(() => db.removeDepartment(emp.id), showEmpStatus, `${label} הוסרה מהרשימה`);
         }, 'הסר', label);
       });
-      delTd.append(del);
+      const pwBtn = document.createElement('button');
+      pwBtn.type = 'button';
+      pwBtn.className = 'icon-btn';
+      pwBtn.textContent = 'סיסמה';
+      pwBtn.addEventListener('click', () => {
+        const label = emp.name || `קוד ${emp.code}`;
+        openPasswordDialog(`סיסמה חדשה – ${label}`, async (pw) => {
+          await db.setDepartmentPassword(emp.id, pw);
+          showEmpStatus(`הסיסמה של ${label} עודכנה`, false);
+        });
+      });
+      delTd.append(pwBtn, del);
 
       tr.append(nameTd, codeTd, holdsTd, statusTd, delTd);
       employeesTbody.append(tr);
     });
   }
+
+  // ---------- Managers ----------
+  const adminsTbody = $('#adminsTbody');
+  const addAdminForm = $('#addAdminForm');
+  const adminStatus = $('#adminStatus');
+
+  function showAdminStatus(text, isError) {
+    adminStatus.textContent = text;
+    adminStatus.classList.remove('hidden');
+    adminStatus.classList.toggle('error', !!isError);
+  }
+
+  addAdminForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fullName = $('#newAdminName').value.trim();
+    const username = $('#newAdminUser').value.trim();
+    const password = $('#newAdminPassword').value.trim();
+    if (!username || !password) {
+      showAdminStatus('יש להזין שם משתמש וסיסמה', true);
+      return;
+    }
+    const r = await mutate(() => db.addAdmin({ fullName, username, password }), showAdminStatus,
+      `המנהל ${fullName || username} נוסף – אפשר להתחבר עם שם המשתמש ${username}`);
+    if (r) addAdminForm.reset();
+  });
+
+  function renderAdmins() {
+    adminsTbody.innerHTML = '';
+    const me = (db.getSession() || {}).id;
+    [...admins].sort((a, b) => a.fullName.localeCompare(b.fullName, 'he')).forEach((a) => {
+      const tr = document.createElement('tr');
+      if (!a.active) tr.className = 'inactive';
+
+      const nameTd = document.createElement('td');
+      nameTd.className = 'cell-name';
+      nameTd.textContent = a.fullName + (a.id === me ? ' (את/ה)' : '');
+
+      const userTd = document.createElement('td');
+      userTd.className = 'cell-num';
+      userTd.textContent = a.username;
+
+      const statusTd = document.createElement('td');
+      statusTd.className = 'cell-status';
+      const toggle = document.createElement('input');
+      toggle.type = 'checkbox';
+      toggle.className = 'switch';
+      toggle.checked = a.active;
+      toggle.disabled = a.id === me;
+      toggle.setAttribute('aria-label', `מנהל ${a.active ? 'פעיל' : 'לא פעיל'}`);
+      toggle.addEventListener('change', () => {
+        toggle.disabled = true;
+        mutate(() => db.setAdminActive(a.id, toggle.checked), showAdminStatus);
+      });
+      const chip = document.createElement('span');
+      chip.className = 'status-chip' + (a.active ? '' : ' inactive-chip');
+      chip.textContent = a.active ? 'פעיל' : 'לא פעיל';
+      statusTd.append(toggle, chip);
+
+      const actTd = document.createElement('td');
+      actTd.className = 'cell-actions';
+      const pwBtn = document.createElement('button');
+      pwBtn.type = 'button';
+      pwBtn.className = 'icon-btn';
+      pwBtn.textContent = 'סיסמה';
+      pwBtn.addEventListener('click', () => {
+        openPasswordDialog(`סיסמה חדשה – ${a.fullName}`, async (pw) => {
+          await db.setAdminPassword(a.id, pw);
+          showAdminStatus(`הסיסמה של ${a.fullName} עודכנה`, false);
+        });
+      });
+      actTd.append(pwBtn);
+
+      tr.append(nameTd, userTd, statusTd, actTd);
+      adminsTbody.append(tr);
+    });
+  }
+
+  // ---------- Set-password dialog ----------
+  const passwordModal = $('#passwordModal');
+  const pwInput = $('#pwInput');
+  const pwError = $('#pwError');
+  const pwSave = $('#pwSave');
+  let pwOnSave = null;
+
+  function openPasswordDialog(title, onSave) {
+    $('#pwTitle').textContent = title;
+    pwInput.value = '';
+    pwError.classList.add('hidden');
+    pwSave.disabled = false;
+    pwOnSave = onSave;
+    passwordModal.classList.remove('hidden');
+    setTimeout(() => pwInput.focus(), 50);
+  }
+
+  function closePasswordDialog() {
+    passwordModal.classList.add('hidden');
+    pwOnSave = null;
+  }
+
+  $('#pwForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const pw = pwInput.value.trim();
+    if (!pw) return;
+    pwSave.disabled = true;
+    try {
+      await pwOnSave(pw);
+      closePasswordDialog();
+    } catch (err) {
+      pwError.textContent = err.message;
+      pwError.classList.remove('hidden');
+      pwSave.disabled = false;
+    }
+  });
+  $('#pwCancel').addEventListener('click', closePasswordDialog);
+  passwordModal.addEventListener('click', (e) => { if (e.target === passwordModal) closePasswordDialog(); });
 
   // ---------- Employees import from Excel ----------
   function isEmpHeaderRow(row) {
@@ -1112,6 +1240,7 @@
     if (!closeBtn) return;
     if (closeBtn.dataset.close === 'signatureModal') closeSignatureView();
     if (closeBtn.dataset.close === 'confirmModal') closeConfirm();
+    if (closeBtn.dataset.close === 'passwordModal') closePasswordDialog();
   });
 
   // ---------- Logged-in user display ----------

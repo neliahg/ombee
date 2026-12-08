@@ -1742,7 +1742,8 @@ main {
   white-space: nowrap;
 }
 
-.cell-actions { text-align: center; width: 40px; }
+.cell-actions { text-align: center; width: 1%; white-space: nowrap; }
+.cell-actions .icon-btn { padding: 5px 10px; font-size: 0.8rem; margin-inline-end: 4px; }
 
 .status-chip.inactive-chip {
   background: #f1f5f9;

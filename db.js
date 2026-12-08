@@ -132,5 +132,10 @@
     importDepartments: (rows) => call('importDepartments', { rows }),
     setDepartmentActive: (id, active) => call('setDepartmentActive', { id, active }),
     removeDepartment: (id) => call('removeDepartment', { id }),
+    setDepartmentPassword: (id, password) => call('setDepartmentPassword', { id, password }),
+    listAdmins: async () => (await call('listAdmins')).admins,
+    addAdmin: (p) => call('addAdmin', p),
+    setAdminActive: (id, active) => call('setAdminActive', { id, active }),
+    setAdminPassword: (id, password) => call('setAdminPassword', { id, password }),
   };
 })();
