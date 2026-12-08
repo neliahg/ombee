@@ -8,6 +8,20 @@
 
   const SESSION_KEY = 'tms.session.v1';
 
+  // Departments shown on the login screen. The ids must match dept_id in the
+  // sheet's Departments tab; each department also needs a password there.
+  const DEPARTMENTS = [
+    { id: 'D001', name: 'התאמות' },
+    { id: 'D002', name: 'ליקוט' },
+    { id: 'D003', name: 'קבלה' },
+    { id: 'D004', name: 'הפצה' },
+    { id: 'D005', name: 'מדיק' },
+    { id: 'D006', name: 'רוש' },
+    { id: 'D007', name: 'מלאי' },
+    { id: 'D008', name: 'החזרות' },
+    { id: 'D009', name: 'כספת' },
+  ];
+
   // Terminal numbers are always RF + 3 digits, e.g. RF692
   const SERIAL_RE = /^RF\d{3}$/;
 
@@ -129,7 +143,7 @@
     clearSession,
     login,
     logout,
-    loginDepartments: async () => (await call('loginDepartments')).departments,
+    DEPARTMENTS,
     load: async () => toViewState(await call('load')),
     issue: (p) => call('issue', p),
     transfer: (p) => call('transfer', p),

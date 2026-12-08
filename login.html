@@ -58,9 +58,7 @@
         </div>
         <label id="deptField">
           מחלקה
-          <select id="loginDept">
-            <option value="">טוען מחלקות…</option>
-          </select>
+          <select id="loginDept"></select>
         </label>
         <label id="usernameField" class="hidden">
           שם משתמש
@@ -106,28 +104,22 @@
       const deptField = document.getElementById('deptField');
       const LAST_DEPT_KEY = 'tms.lastDept';
 
-      // This device usually belongs to one department – remember the last choice
-      async function loadDepartments() {
-        try {
-          const depts = await TMS_DB.loginDepartments();
-          deptSelect.innerHTML = '';
-          const ph = document.createElement('option');
-          ph.value = '';
-          ph.textContent = depts.length ? 'בחר מחלקה…' : 'אין מחלקות פעילות – פנה למנהל';
-          deptSelect.append(ph);
-          depts.forEach((d) => {
-            const o = document.createElement('option');
-            o.value = d.id;
-            o.textContent = d.name;
-            deptSelect.append(o);
-          });
-          let last = '';
-          try { last = localStorage.getItem(LAST_DEPT_KEY) || ''; } catch {}
-          if (depts.some((d) => d.id === last)) deptSelect.value = last;
-        } catch (err) {
-          deptSelect.innerHTML = '<option value="">לא ניתן לטעון מחלקות</option>';
-          showError(err.message);
-        }
+      // Fixed list from db.js; this device usually belongs to one department – remember the last choice
+      function loadDepartments() {
+        const depts = TMS_DB.DEPARTMENTS;
+        const ph = document.createElement('option');
+        ph.value = '';
+        ph.textContent = 'בחר מחלקה…';
+        deptSelect.append(ph);
+        depts.forEach((d) => {
+          const o = document.createElement('option');
+          o.value = d.id;
+          o.textContent = d.name;
+          deptSelect.append(o);
+        });
+        let last = '';
+        try { last = localStorage.getItem(LAST_DEPT_KEY) || ''; } catch {}
+        if (depts.some((d) => d.id === last)) deptSelect.value = last;
       }
       let role = 'station';
 

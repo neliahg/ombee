@@ -507,11 +507,18 @@ function appendRow_(name, obj) {
   writeRow_(sh, headers, row, headers.map((h) => (obj[h] === undefined ? '' : obj[h])));
 }
 
+// Writes only the changed cells, so formulas and extra columns you add to the row are left alone
 function updateRow_(name, rowNum, changes) {
   const sh = sheet_(name);
   const headers = headers_(sh);
-  const current = sh.getRange(rowNum, 1, 1, headers.length).getValues()[0];
-  writeRow_(sh, headers, rowNum, headers.map((h, i) => (h in changes ? changes[h] : current[i])));
+  headers.forEach((h, i) => {
+    if (!(h in changes)) return;
+    const cell = sh.getRange(rowNum, i + 1);
+    let v = changes[h];
+    if (TEXT_COLUMNS.indexOf(h) >= 0) { cell.setNumberFormat('@'); if (v !== '') v = String(v); }
+    if (DATE_COLUMNS.indexOf(h) >= 0) cell.setNumberFormat('yyyy-mm-dd hh:mm');
+    cell.setValue(v);
+  });
 }
 
 function writeRow_(sh, headers, rowNum, values) {
