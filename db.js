@@ -4,7 +4,7 @@
   'use strict';
 
   // Paste the web app's /exec URL here after deploying apps-script/Code.gs
-  const API_URL = 'PASTE_APPS_SCRIPT_EXEC_URL_HERE';
+  const API_URL = 'https://script.google.com/macros/s/AKfycbylHLSQVvkdEjtRTzj8_fZ9tx3GlNj9Bc1QjfC2ovmjDaHhXNWSoJZKG1kd-dlf2cKV/exec';
 
   const SESSION_KEY = 'tms.session.v1';
 
