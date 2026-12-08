@@ -8,6 +8,15 @@
 
   const SESSION_KEY = 'tms.session.v1';
 
+  // Terminal numbers are always RF + 3 digits, e.g. RF692
+  const SERIAL_RE = /^RF\d{3}$/;
+
+  /** "rf 692", " RF692", "692" → "RF692" */
+  function normalizeSerial(v) {
+    const s = String(v || '').replace(/\s+/g, '').toUpperCase();
+    return /^\d+$/.test(s) ? 'RF' + s : s;
+  }
+
   function getSession() {
     try { return JSON.parse(localStorage.getItem(SESSION_KEY)); } catch { return null; }
   }
@@ -78,7 +87,6 @@
     const history = movements.map((m) => ({
       id: m.id,
       name: m.serial,
-      model: m.model,
       action: m.action,
       employee: deptRef(m.action === 'הוחזר' ? m.fromDepartmentId : m.toDepartmentId),
       fromEmployee: m.action === 'הועבר' ? deptRef(m.fromDepartmentId) : null,
@@ -97,7 +105,6 @@
       return {
         id: d.serial,
         name: d.serial,
-        model: d.model,
         employee: deptRef(d.departmentId),
         receiver: d.receiverName ? { name: d.receiverName, phone: d.receiverPhone } : null,
         createdAt: (lastTake && lastTake.takenAt) || d.lastMovementAt || Date.now(),
@@ -110,12 +117,14 @@
     return {
       meds,
       history,
-      inventory: data.devices.map((d) => ({ id: d.serial, serial: d.serial, model: d.model, status: d.status })),
+      inventory: data.devices.map((d) => ({ id: d.serial, serial: d.serial, status: d.status })),
       employees: data.departments.map((d) => ({ id: d.id, code: d.code, name: d.name, active: d.active })),
     };
   }
 
   window.TMS_DB = {
+    normalizeSerial,
+    isValidSerial: (v) => SERIAL_RE.test(normalizeSerial(v)),
     getSession,
     clearSession,
     login,
@@ -125,7 +134,7 @@
     transfer: (p) => call('transfer', p),
     returnDevice: (p) => call('return', p),
     getSignature: async (fileId) => (await call('getSignature', { fileId })).dataUrl,
-    addDevice: (serial, model) => call('addDevice', { serial, model }),
+    addDevice: (serial) => call('addDevice', { serial }),
     importDevices: (rows) => call('importDevices', { rows }),
     removeDevice: (serial) => call('removeDevice', { serial }),
     addDepartment: (p) => call('addDepartment', p),

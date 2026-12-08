@@ -686,7 +686,7 @@
   const EXPORT_NAME = 'דו״ח מסופונים שבועי';
 
   function buildExportRows(state) {
-    const header = ['תאריך ושעה', 'פעולה', 'מספר סידורי', 'מחלקה', 'קוד מחלקה', 'שם מקבל', 'טלפון מקבל', 'מנפק', 'הועבר ממחלקה'];
+    const header = ['תאריך ושעה', 'פעולה', 'מסופון', 'מחלקה', 'קוד מחלקה', 'שם מקבל', 'טלפון מקבל', 'מנפק', 'הועבר ממחלקה'];
     const rows = [...state.history]
       .sort((a, b) => b.takenAt - a.takenAt)
       .map((h) => [
@@ -767,11 +767,7 @@
       name.className = 'history-name';
       name.textContent = item.serial;
 
-      const model = document.createElement('span');
-      model.className = 'history-time';
-      model.textContent = item.model || 'דגם לא ידוע';
-
-      info.append(name, model);
+      info.append(name);
 
       // Last movement of this terminal, from the movements log
       const lastMove = state.history
@@ -837,13 +833,13 @@
 
   function isHeaderRow(row) {
     const joined = row.join(' ');
-    return /סידורי|מס' מסופון|serial|מספר|דגם|model/i.test(joined) && !/\d{4,}/.test(joined);
+    return !/RF\s*\d/i.test(joined) && /סידורי|מסופון|serial|מספר|RF/i.test(joined);
   }
 
   function importRows(rows) {
     const list = rows
       .filter((row, idx) => !(idx === 0 && isHeaderRow(row)))
-      .map((row) => ({ serial: (row[0] || '').toString().trim(), model: (row[1] || '').toString().trim() }))
+      .map((row) => ({ serial: (row[0] || '').toString().trim() }))
       .filter((r) => r.serial);
     return db.importDevices(list);
   }
@@ -857,18 +853,16 @@
   // ---------- Add a single terminal by hand ----------
   const addTerminalForm = $('#addTerminalForm');
   const newTerminalSerial = $('#newTerminalSerial');
-  const newTerminalModel = $('#newTerminalModel');
 
   addTerminalForm.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const serial = newTerminalSerial.value.trim();
-    const model = newTerminalModel.value.trim();
-    if (!serial) {
-      showImportStatus('יש להזין מספר סידורי', true);
+    const serial = db.normalizeSerial(newTerminalSerial.value);
+    if (!db.isValidSerial(serial)) {
+      showImportStatus('מספר מסופון צריך להיות RF ואחריו 3 ספרות, למשל RF692', true);
       newTerminalSerial.focus();
       return;
     }
-    const r = await mutate(() => db.addDevice(serial, model), showImportStatus, `מסופון ${serial} נוסף למלאי`);
+    const r = await mutate(() => db.addDevice(serial), showImportStatus, `מסופון ${serial} נוסף למלאי`);
     if (r) addTerminalForm.reset();
     newTerminalSerial.focus();
   });
@@ -882,9 +876,10 @@
     showImportStatus('קורא את הקובץ...', false);
     try {
       const rows = await parseImportFile(file);
-      const { added, skipped } = await importRows(rows);
+      const { added, skipped, invalid = [], invalidCount = 0 } = await importRows(rows);
       let msg = added > 0 ? `נוספו ${added} מסופונים למלאי` : 'לא נוספו מסופונים חדשים';
-      if (skipped > 0) msg += ` · ${skipped} דולגו (מספר סידורי שכבר קיים)`;
+      if (skipped > 0) msg += ` · ${skipped} דולגו (כבר קיימים)`;
+      if (invalidCount > 0) msg += ` · ${invalidCount} לא בפורמט RF### (${invalid.join(', ')}${invalidCount > invalid.length ? '…' : ''})`;
       showImportStatus(msg, added === 0);
       await reload();
     } catch (err) {
@@ -903,10 +898,10 @@
   function renderAllTerminals(state) {
     // Every serial the system knows: warehouse inventory, terminals out
     // in the field, and terminals that only appear in the movements log.
-    const serials = new Map(); // serial -> model
-    state.inventory.forEach((t) => serials.set(t.serial, t.model || ''));
-    state.meds.forEach((m) => { if (!serials.has(m.name)) serials.set(m.name, m.model || ''); });
-    state.history.forEach((h) => { if (h.name && !serials.has(h.name)) serials.set(h.name, ''); });
+    const serials = new Set();
+    state.inventory.forEach((t) => serials.add(t.serial));
+    state.meds.forEach((m) => serials.add(m.name));
+    state.history.forEach((h) => { if (h.name) serials.add(h.name); });
 
     const outBySerial = new Map(state.meds.map((m) => [m.name, m]));
     const lastMoveBySerial = new Map();
@@ -916,17 +911,17 @@
     });
 
     const q = terminalSearch.value.trim().toLowerCase();
-    const rows = [...serials.entries()]
-      .map(([serial, model]) => {
+    const rows = [...serials]
+      .map((serial) => {
         const med = outBySerial.get(serial) || null;
         const lastMove = lastMoveBySerial.get(serial) || null;
-        return { serial, model, med, lastMove };
+        return { serial, med, lastMove };
       })
       .filter((r) => {
         if (!q) return true;
         const dept = r.med ? employeeLabel(r.med.employee) : '';
         const recv = (r.med && r.med.receiver && r.med.receiver.name) || '';
-        return `${r.serial} ${r.model} ${dept} ${recv}`.toLowerCase().includes(q);
+        return `${r.serial} ${dept} ${recv}`.toLowerCase().includes(q);
       })
       .sort((a, b) => {
         if (!!b.med !== !!a.med) return b.med ? 1 : -1; // out in the field first
@@ -941,7 +936,7 @@
 
       const serialTd = document.createElement('td');
       serialTd.className = 'cell-num';
-      serialTd.textContent = r.serial + (r.model ? ` · ${r.model}` : '');
+      serialTd.textContent = r.serial;
 
       const deptTd = document.createElement('td');
       deptTd.className = 'cell-name';
@@ -999,7 +994,7 @@
       title: 'מחסן',
       count: inStock.length,
       chip: { text: 'במחסן', cls: '' },
-      rows: inStock.map((t) => ({ main: t.serial, sub: t.model || 'דגם לא ידוע' })),
+      rows: inStock.map((t) => ({ main: t.serial, sub: '' })),
       emptyText: 'אין מסופונים במחסן',
     }));
 
@@ -1014,7 +1009,7 @@
         chip: d.active ? { text: 'פעילה', cls: '' } : { text: 'לא פעילה', cls: ' inactive-chip' },
         rows: meds.map((m) => {
           const since = m.transferredAt || m.createdAt || now;
-          const parts = [m.model || 'מסופון', `${m.transferredAt ? 'הועבר' : 'נלקח'} ${formatDateTime(since)}`];
+          const parts = [`${m.transferredAt ? 'הועבר' : 'נלקח'} ${formatDateTime(since)}`];
           if (m.receiver && m.receiver.name) {
             parts.push(`מקבל: ${m.receiver.name}${m.receiver.phone ? ` · טל' ${m.receiver.phone}` : ''}`);
           }
@@ -1113,7 +1108,7 @@
       sub.className = 'terminal-sub';
       const lastMoveAt = med.transferredAt || med.createdAt || Date.now();
       const lastMoveAction = med.transferredAt ? 'הועבר' : 'נלקח';
-      sub.textContent = `${med.model || 'מסופון'} · תנועה אחרונה: ${lastMoveAction} ${formatDateTime(lastMoveAt)}`;
+      sub.textContent = `תנועה אחרונה: ${lastMoveAction} ${formatDateTime(lastMoveAt)}`;
 
       const emp = document.createElement('span');
       emp.className = 'terminal-sub terminal-emp';

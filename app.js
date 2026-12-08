@@ -24,7 +24,7 @@
   const signFromDeptRow = $('#signFromDeptRow');
   const signFromDept = $('#signFromDept');
   const signToDeptRow = $('#signToDeptRow');
-  const signModel = $('#signModel');
+  const signStatus = $('#signStatus');
   const signBackBtn = $('#signBackBtn');
   const issueSerial = $('#issueSerial');
   const issueError = $('#issueError');
@@ -121,7 +121,7 @@
       const sub = document.createElement('span');
       sub.className = 'terminal-sub';
       const since = med.transferredAt || med.createdAt;
-      sub.textContent = `${med.model || 'מסופון'} · ${med.transferredAt ? 'הועבר' : 'נלקח'} ${formatDateTime(since)}`;
+      sub.textContent = `${med.transferredAt ? 'הועבר' : 'נלקח'} ${formatDateTime(since)}`;
       const dept = document.createElement('span');
       dept.className = 'terminal-sub terminal-emp';
       dept.textContent = departmentLabel(med.employee);
@@ -226,36 +226,43 @@
     issueError.classList.add('hidden');
   }
 
-  // Checks the typed serial against the current mode and shows its model
+  // Checks the typed number against the current mode and shows the terminal's status
   function resolveSerial() {
-    const serial = issueSerial.value.trim();
     if (scanMode === 'return') return { ok: true, serial: issueMed.name };
+    const serial = db.normalizeSerial(issueSerial.value);
+    const setStatus = (text) => { signStatus.textContent = text; };
     if (!serial) {
-      signModel.textContent = '—';
+      setStatus('—');
       if (scanMode === 'transfer') signFromDept.textContent = '—';
       return { ok: false, serial };
     }
+    if (!db.isValidSerial(serial)) {
+      setStatus('—');
+      if (scanMode === 'transfer') signFromDept.textContent = '—';
+      return { ok: false, serial, error: 'מספר מסופון צריך להיות RF ואחריו 3 ספרות, למשל RF692' };
+    }
     const out = state.meds.find((m) => m.name === serial);
+    const item = state.inventory.find((t) => t.serial === serial);
     if (scanMode === 'transfer') {
       if (!out) {
-        signModel.textContent = '—';
+        setStatus(item ? 'במחסן' : 'לא רשום במלאי');
         signFromDept.textContent = '—';
-        return { ok: false, serial, error: 'המסופון אינו רשום כנמצא בשטח – לא ניתן להעביר' };
+        return { ok: false, serial, error: `${serial} אינו בשטח – לא ניתן להעביר` };
       }
-      signModel.textContent = out.model || 'מסופון';
+      setStatus(`בשטח · ${departmentLabel(out.employee)}`);
       signFromDept.textContent = departmentLabel(out.employee);
       return { ok: true, serial, source: out };
     }
     // take
-    const item = state.inventory.find((t) => t.serial === serial);
     if (!item) {
-      signModel.textContent = 'לא רשום במלאי';
-      return { ok: false, serial, error: `מסופון ${serial} אינו רשום במלאי – בדוק את המספר` };
+      setStatus('לא רשום במלאי');
+      return { ok: false, serial, error: `${serial} אינו רשום במלאי – בדוק את המספר` };
     }
-    signModel.textContent = item.model || 'מסופון';
     if (out) {
-      return { ok: false, serial, error: `המסופון כבר בשטח אצל ${departmentLabel(out.employee)} – יש להשתמש בהעברה` };
+      setStatus(`בשטח · ${departmentLabel(out.employee)}`);
+      return { ok: false, serial, error: `${serial} כבר בשטח אצל ${departmentLabel(out.employee)} – יש להשתמש בהעברה` };
     }
+    setStatus('במחסן · זמין לניפוק ✓');
     return { ok: true, serial };
   }
 
@@ -285,7 +292,7 @@
     signToDeptRow.classList.toggle('hidden', !isReturn);
     issueSerial.value = isReturn ? med.name : '';
     issueSerial.readOnly = isReturn;
-    signModel.textContent = isReturn ? med.model || 'מסופון' : '—';
+    signStatus.textContent = isReturn ? `בשטח · ${departmentLabel(med.employee)}` : '—';
     receiverFields.classList.toggle('hidden', isReturn);
     fillDeptSelect();
     recvDept.value = '';

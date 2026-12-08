@@ -73,7 +73,7 @@
         </div>
       </div>
       <div class="terminal-search">
-        <input type="search" id="terminalSearch" placeholder="חיפוש מסופון — מספר סידורי, מחלקה או מקבל" />
+        <input type="search" id="terminalSearch" placeholder="חיפוש מסופון — מספר, מחלקה או מקבל" />
       </div>
 
       <div class="table-wrap rep-table-wrap">
@@ -115,11 +115,10 @@
         ייבוא מסופונים מאקסל
       </button>
       <input type="file" id="importFileInput" accept=".xlsx,.xls,.csv,.txt" class="hidden" />
-      <p class="hint import-hint">קובץ Excel (xlsx) או CSV — עמודה ראשונה: מספר סידורי, עמודה שנייה: דגם.</p>
+      <p class="hint import-hint">קובץ Excel (xlsx) או CSV — עמודה ראשונה: מספר מסופון (למשל RF692).</p>
 
       <form id="addTerminalForm" class="emp-add-form">
-        <input type="text" id="newTerminalSerial" placeholder="מספר סידורי" maxlength="30" autocomplete="off" />
-        <input type="text" id="newTerminalModel" placeholder="דגם (לא חובה)" maxlength="40" autocomplete="off" />
+        <input type="text" id="newTerminalSerial" placeholder="מספר מסופון, למשל RF692" maxlength="10" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" dir="ltr" />
         <button type="submit" class="primary-btn emp-add-btn">הוסף מסופון</button>
       </form>
       <p id="importStatus" class="import-status hidden"></p>

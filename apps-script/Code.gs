@@ -22,10 +22,20 @@ const ACTION_RETURN = 'הוחזר';
 const ACTION_TRANSFER = 'הועבר';
 
 // Columns stored as plain text so values like "0501234567" or "00123" keep their leading zeros
-const TEXT_COLUMNS = ['admin_id', 'username', 'password', 'dept_id', 'code', 'serial', 'model',
+const TEXT_COLUMNS = ['admin_id', 'username', 'password', 'dept_id', 'code', 'serial',
   'department_id', 'receiver_phone', 'movement_id', 'from_department_id', 'to_department_id',
   'signature_file_id'];
 const DATE_COLUMNS = ['created_at', 'added_at', 'last_movement_at', 'timestamp'];
+
+// Terminal numbers are always RF + 3 digits, e.g. RF692
+const SERIAL_RE = /^RF\d{3}$/;
+const SERIAL_FORMAT_ERROR = 'מספר מסופון צריך להיות RF ואחריו 3 ספרות, למשל RF692';
+
+/** "rf 692", " RF692", "692" → "RF692" */
+function normalizeSerial_(v) {
+  const s = clean_(v).replace(/\s+/g, '').toUpperCase();
+  return /^\d+$/.test(s) ? 'RF' + s : s;
+}
 
 // ---------- Entry points ----------
 
@@ -182,14 +192,14 @@ function load_() {
       id: String(d.dept_id), name: String(d.name), code: String(d.code), active: isActive_(d.active),
     })),
     devices: readTable_('Devices').map((d) => ({
-      serial: String(d.serial), model: String(d.model), status: String(d.status) || STATUS_IN_STOCK,
+      serial: String(d.serial), status: String(d.status) || STATUS_IN_STOCK,
       departmentId: String(d.department_id), receiverName: String(d.receiver_name),
       receiverPhone: String(d.receiver_phone), lastMovementAt: ts_(d.last_movement_at),
       notes: String(d.notes), addedAt: ts_(d.added_at),
     })),
     movements: readTable_('Movements').map((m) => ({
       id: String(m.movement_id), timestamp: ts_(m.timestamp), action: String(m.action),
-      serial: String(m.serial), model: String(m.model),
+      serial: String(m.serial),
       fromDepartmentId: String(m.from_department_id), toDepartmentId: String(m.to_department_id),
       receiverName: String(m.receiver_name), receiverPhone: String(m.receiver_phone),
       issuedBy: String(m.issued_by), signatureFileId: String(m.signature_file_id), notes: String(m.notes),
@@ -200,7 +210,7 @@ function load_() {
 // ---------- Movements ----------
 
 function issue_(session, req) {
-  const serial = String(req.serial || '').trim();
+  const serial = normalizeSerial_(req.serial);
   const dept = requireActiveDept_(req.toDeptId);
   const receiver = requireReceiver_(req);
   const device = findDevice_(serial);
@@ -219,7 +229,7 @@ function issue_(session, req) {
 }
 
 function transfer_(session, req) {
-  const serial = String(req.serial || '').trim();
+  const serial = normalizeSerial_(req.serial);
   const dept = requireActiveDept_(req.toDeptId);
   const receiver = requireReceiver_(req);
   const device = findDevice_(serial);
@@ -239,7 +249,7 @@ function transfer_(session, req) {
 }
 
 function return_(session, req) {
-  const serial = String(req.serial || '').trim();
+  const serial = normalizeSerial_(req.serial);
   const device = findDevice_(serial);
   if (!device || device.status !== STATUS_OUT) throw new Error('המסופון אינו רשום כנמצא בשטח');
   const now = new Date();
@@ -256,7 +266,7 @@ function return_(session, req) {
 function appendMovement_(now, action, device, fromId, toId, receiver, session, signatureId) {
   appendRow_('Movements', {
     movement_id: 'M' + Utilities.getUuid().replace(/-/g, '').slice(0, 10),
-    timestamp: now, action: action, serial: device.serial, model: device.model,
+    timestamp: now, action: action, serial: device.serial,
     from_department_id: fromId, to_department_id: toId,
     receiver_name: receiver.name, receiver_phone: receiver.phone,
     issued_by: session.name, signature_file_id: signatureId, notes: '',
@@ -277,8 +287,10 @@ function requireReceiver_(req) {
 }
 
 function findDevice_(serial) {
+  serial = normalizeSerial_(serial);
   if (!serial) throw new Error('יש להקליד מספר מסופון');
-  return readTable_('Devices').find((d) => String(d.serial).trim() === serial) || null;
+  if (!SERIAL_RE.test(serial)) throw new Error(SERIAL_FORMAT_ERROR);
+  return readTable_('Devices').find((d) => normalizeSerial_(d.serial) === serial) || null;
 }
 
 function deptName_(id) {
@@ -313,27 +325,33 @@ function getSignature_(fileId) {
 // ---------- Devices ----------
 
 function importDevices_(rows) {
-  const existing = new Set(readTable_('Devices').map((d) => String(d.serial).trim()));
+  const existing = new Set(readTable_('Devices').map((d) => normalizeSerial_(d.serial)));
   let added = 0;
   let skipped = 0;
+  const invalid = [];
   const now = new Date();
   rows.forEach((r) => {
-    const serial = String(r.serial || '').trim();
-    if (!serial) return;
+    const raw = clean_(r.serial);
+    if (!raw) return;
+    const serial = normalizeSerial_(raw);
+    if (!SERIAL_RE.test(serial)) { invalid.push(raw); return; }
     if (existing.has(serial)) { skipped++; return; }
     existing.add(serial);
     appendRow_('Devices', {
-      serial: serial, model: String(r.model || '').trim(), status: STATUS_IN_STOCK,
+      serial: serial, status: STATUS_IN_STOCK,
       department_id: '', receiver_name: '', receiver_phone: '', last_movement_at: '', notes: '', added_at: now,
     });
     added++;
   });
-  if (rows.length === 1 && skipped === 1) throw new Error('מסופון ' + String(rows[0].serial).trim() + ' כבר קיים במלאי');
-  return { added: added, skipped: skipped };
+  if (rows.length === 1) {
+    if (invalid.length) throw new Error(SERIAL_FORMAT_ERROR);
+    if (skipped) throw new Error('מסופון ' + normalizeSerial_(rows[0].serial) + ' כבר קיים במלאי');
+  }
+  return { added: added, skipped: skipped, invalid: invalid.slice(0, 10), invalidCount: invalid.length };
 }
 
 function removeDevice_(serial) {
-  const device = findDevice_(String(serial || '').trim());
+  const device = findDevice_(serial);
   if (!device) throw new Error('המסופון לא נמצא');
   if (device.status === STATUS_OUT) throw new Error('לא ניתן להסיר מסופון שנמצא בשטח – יש להחזיר אותו קודם');
   SpreadsheetApp.getActive().getSheetByName('Devices').deleteRow(device._row);

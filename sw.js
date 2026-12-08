@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tms-v55';
+const CACHE_NAME = 'tms-v56';
 const ASSETS = [
   './',
   './index.html',
