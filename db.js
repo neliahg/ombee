@@ -88,10 +88,11 @@
   }
 
   // Turns the sheet data into the shape the screens render:
-  //   meds      – terminals out in the field
-  //   history   – movements, newest last
-  //   inventory – every registered terminal
+  //   inventory – every terminal: { serial, home, holder, lent }
+  //   meds      – terminals currently lent out (holder ≠ home)
+  //   history   – movements, oldest first
   //   employees – departments
+  // A department ref is { id, code, name }.
   function toViewState(data) {
     const depts = new Map(data.departments.map((d) => [d.id, d]));
     const deptRef = (id) => {
@@ -100,31 +101,45 @@
       return d ? { id: d.id, code: d.code, name: d.name } : { id, code: '', name: id };
     };
     const movements = [...data.movements].sort((a, b) => a.timestamp - b.timestamp);
+    const isLend = (a) => a === 'הושאל' || a === 'נלקח';
 
     const history = movements.map((m) => ({
       id: m.id,
       name: m.serial,
       action: m.action,
+      // the department the movement is "about": who got it, or for a return who gave it back
       employee: deptRef(m.action === 'הוחזר' ? m.fromDepartmentId : m.toDepartmentId),
-      fromEmployee: m.action === 'הועבר' ? deptRef(m.fromDepartmentId) : null,
+      fromEmployee: deptRef(m.fromDepartmentId),
+      toEmployee: deptRef(m.toDepartmentId),
       receiver: m.receiverName ? { name: m.receiverName, phone: m.receiverPhone } : null,
       issuer: m.issuedBy ? { code: '', name: m.issuedBy } : null,
       signatureFileId: m.signatureFileId,
       takenAt: m.timestamp,
     }));
 
-    const meds = data.devices.filter((d) => d.status === 'בשטח').map((d) => {
+    const inventory = data.devices.map((d) => ({
+      id: d.serial,
+      serial: d.serial,
+      home: deptRef(d.homeDepartmentId),
+      holder: d.lent ? deptRef(d.holderDepartmentId) : null,
+      lent: !!d.lent,
+      receiver: d.lent && d.receiverName ? { name: d.receiverName, phone: d.receiverPhone } : null,
+      lastMovementAt: d.lastMovementAt,
+    }));
+
+    const meds = inventory.filter((d) => d.lent).map((d) => {
       const mine = history.filter((h) => h.name === d.serial);
-      const lastTake = [...mine].reverse().find((h) => h.action === 'נלקח');
+      const lastLend = [...mine].reverse().find((h) => isLend(h.action));
       const lastTransfer = [...mine].reverse().find((h) => h.action === 'הועבר');
-      const transferred = lastTransfer && (!lastTake || lastTransfer.takenAt > lastTake.takenAt) ? lastTransfer : null;
-      const lastMove = transferred || lastTake;
+      const transferred = lastTransfer && (!lastLend || lastTransfer.takenAt > lastLend.takenAt) ? lastTransfer : null;
+      const lastMove = transferred || lastLend;
       return {
         id: d.serial,
         name: d.serial,
-        employee: deptRef(d.departmentId),
-        receiver: d.receiverName ? { name: d.receiverName, phone: d.receiverPhone } : null,
-        createdAt: (lastTake && lastTake.takenAt) || d.lastMovementAt || Date.now(),
+        home: d.home,
+        employee: d.holder,
+        receiver: d.receiver,
+        createdAt: (lastLend && lastLend.takenAt) || d.lastMovementAt || Date.now(),
         transferredAt: transferred ? transferred.takenAt : null,
         transferredFrom: transferred ? transferred.fromEmployee : null,
         signatureFileId: lastMove ? lastMove.signatureFileId : '',
@@ -134,7 +149,7 @@
     return {
       meds,
       history,
-      inventory: data.devices.map((d) => ({ id: d.serial, serial: d.serial, status: d.status })),
+      inventory,
       employees: data.departments.map((d) => ({ id: d.id, code: d.code, name: d.name, active: d.active })),
     };
   }
@@ -152,7 +167,7 @@
     transfer: (p) => call('transfer', p),
     returnDevice: (p) => call('return', p),
     getSignature: async (fileId) => (await call('getSignature', { fileId })).dataUrl,
-    addDevice: (serial) => call('addDevice', { serial }),
+    addDevice: (serial, homeDeptId) => call('addDevice', { serial, homeDeptId }),
     importDevices: (rows) => call('importDevices', { rows }),
     removeDevice: (serial) => call('removeDevice', { serial }),
     addDepartment: (p) => call('addDepartment', p),

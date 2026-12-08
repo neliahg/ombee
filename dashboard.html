@@ -58,16 +58,21 @@
   <main>
     <section id="tab-meds" class="tab-panel active">
       <!-- Issue / return / transfer form — always on screen -->
+      <div class="role-picker mode-picker" role="radiogroup" aria-label="סוג פעולה">
+        <button type="button" class="role-option selected" data-mode="take" aria-pressed="true">השאלה</button>
+        <button type="button" class="role-option" data-mode="transfer" aria-pressed="false">העברה</button>
+        <button type="button" class="role-option" data-mode="return" aria-pressed="false">החזרה</button>
+      </div>
       <div id="signScreen" class="sign-screen inline">
         <header class="sign-header">
-          <h2 id="signTitle">ניפוק מסופון</h2>
+          <h2 id="signTitle">השאלת מסופון</h2>
         </header>
         <div class="sign-body">
           <div class="scan-details sign-details">
             <div class="scan-detail-row"><span>תאריך ושעה</span><strong id="signDateTime"></strong></div>
             <div class="scan-detail-row"><span>מנפק (אוטומטי)</span><strong id="signIssuer"></strong></div>
-            <div class="scan-detail-row hidden" id="signFromDeptRow"><span>מועבר ממחלקה</span><strong id="signFromDept"></strong></div>
-            <div class="scan-detail-row hidden" id="signToDeptRow"><span>מחלקה מקבלת</span><strong>מחלקת החזרות</strong></div>
+            <div class="scan-detail-row hidden" id="signFromDeptRow"><span>ממחלקה</span><strong id="signFromDept"></strong></div>
+            <div class="scan-detail-row hidden" id="signToDeptRow"><span>חוזר למחלקת הבית</span><strong id="signToDept"></strong></div>
           </div>
 
           <label class="sign-field">מסופון
@@ -105,15 +110,27 @@
         </div>
       </div>
 
-      <button id="transferBtn" class="secondary-btn transfer-cta" type="button">העברת מסופון בין מחלקות</button>
-      <h3 class="list-title">מסופונים פעילים בשטח</h3>
-      <ul id="medsList" class="meds-list"></ul>
-      <p id="emptyMeds" class="empty hidden">אין מסופונים בשטח. ניפוק מסופון מתבצע בטופס שלמעלה.</p>
+    </section>
+
+    <section id="tab-dept" class="tab-panel">
+      <h2 id="deptTitle" class="dept-title">המחלקה שלי</h2>
+      <p id="deptLoading" class="empty">טוען…</p>
+      <div class="stats-row">
+        <div class="stat-card"><strong id="statHome">0</strong><span>בבית</span></div>
+        <div class="stat-card"><strong id="statLentOut">0</strong><span>הושאלו למחלקות אחרות</span></div>
+        <div class="stat-card"><strong id="statBorrowed">0</strong><span>הושאלו אלינו</span></div>
+      </div>
+      <h3 class="list-title">המסופונים שלנו</h3>
+      <ul id="ownList" class="meds-list"></ul>
+      <p id="emptyOwn" class="empty hidden">אין מסופונים ששייכים למחלקה.</p>
+      <h3 class="list-title">מסופונים שהושאלו אלינו</h3>
+      <ul id="borrowedList" class="meds-list"></ul>
+      <p id="emptyBorrowed" class="empty hidden">אין כרגע מסופונים שהושאלו למחלקה.</p>
     </section>
 
     <section id="tab-history" class="tab-panel">
       <ul id="historyList" class="history-list"></ul>
-      <p id="emptyHistory" class="empty hidden">עדיין לא נרשמה היסטוריה.</p>
+      <p id="emptyHistory" class="empty hidden">עדיין אין תנועות של המחלקה.</p>
     </section>
   </main>
 
@@ -136,7 +153,15 @@
           <rect x="13" y="14" width="2" height="2"/>
         </svg>
       </span>
-      <span class="nav-label">מסופונים</span>
+      <span class="nav-label">פעולה</span>
+    </button>
+    <button class="nav-item tab" data-tab="dept" type="button">
+      <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3 21h18"/>
+        <path d="M5 21V7l7-4 7 4v14"/>
+        <path d="M9 21v-6h6v6"/>
+      </svg>
+      <span class="nav-label">המחלקה שלי</span>
     </button>
     <button class="nav-item" id="navSettings" type="button">
       <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

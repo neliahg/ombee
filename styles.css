@@ -1669,7 +1669,8 @@ main {
   margin-bottom: 12px;
 }
 
-.emp-add-form input {
+.emp-add-form input,
+.emp-add-form select {
   flex: 1;
   min-width: 110px;
   padding: 12px;
@@ -1681,7 +1682,8 @@ main {
   color: var(--text);
 }
 
-.emp-add-form input:focus {
+.emp-add-form input:focus,
+.emp-add-form select:focus {
   outline: 2px solid var(--primary);
   outline-offset: -1px;
   border-color: var(--primary);
@@ -2171,3 +2173,12 @@ input.switch:checked::after { transform: translateX(-20px); }
   color: var(--text-muted);
   font-size: 0.9rem;
 }
+
+/* Station: action switcher above the form, and the "my department" tab */
+.mode-picker { margin-bottom: 12px; }
+.dept-title {
+  font-size: 1.25rem;
+  margin: 4px 0 14px;
+  color: var(--text);
+}
+.stats-row .stat-card span { text-align: center; }

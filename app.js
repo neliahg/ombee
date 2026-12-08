@@ -1,4 +1,4 @@
-// Department station: issue, transfer and return terminals.
+// Department station: lend, transfer and return terminals, and see the department's own terminals.
 (() => {
   'use strict';
 
@@ -7,13 +7,15 @@
   const $ = (sel) => document.querySelector(sel);
 
   let state = { meds: [], history: [], inventory: [], employees: [] };
+  let loaded = false;
   let busy = false; // a save is in progress
   let reloadPending = false; // a new app version is waiting for the form to be empty
 
+  const session = db.getSession() || {};
+  const myDeptId = session.id || '';
+
   // ---------- Elements ----------
-  const medsList = $('#medsList');
   const historyList = $('#historyList');
-  const emptyMeds = $('#emptyMeds');
   const emptyHistory = $('#emptyHistory');
 
   const signScreen = $('#signScreen');
@@ -24,6 +26,7 @@
   const signFromDeptRow = $('#signFromDeptRow');
   const signFromDept = $('#signFromDept');
   const signToDeptRow = $('#signToDeptRow');
+  const signToDept = $('#signToDept');
   const signStatus = $('#signStatus');
   const signBackBtn = $('#signBackBtn');
   const issueSerial = $('#issueSerial');
@@ -33,8 +36,6 @@
   const recvName = $('#recvName');
   const recvPhone = $('#recvPhone');
   const scanConfirmBtn = $('#scanConfirmBtn');
-
-  const session = db.getSession() || {};
 
   // ---------- Helpers ----------
   function formatDateTime(ts) {
@@ -50,6 +51,11 @@
 
   function receiverText(r) {
     return r && r.name ? `מקבל: ${r.name}${r.phone ? ` · טל' ${r.phone}` : ''}` : '';
+  }
+
+  // "בבית · ליקוט" or "הושאל · קבלה"
+  function statusText(item) {
+    return item.lent ? `הושאל · ${departmentLabel(item.holder)}` : `בבית · ${departmentLabel(item.home)}`;
   }
 
   function buildTerminalIconSVG() {
@@ -71,92 +77,133 @@
     if (busy) return;
     try {
       state = await db.load();
+      loaded = true;
       render();
       if (!recvDept.value) fillDeptSelect();
+      if (issueSerial.value) resolveSerial();
     } catch (err) {
-      emptyMeds.textContent = err.message;
-      emptyMeds.classList.remove('hidden');
+      $('#deptLoading').textContent = err.message;
+      $('#deptLoading').classList.remove('hidden');
     }
   }
 
   // ---------- Tabs ----------
+  function showTab(name) {
+    document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
+    document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === 'tab-' + name));
+  }
   document.querySelectorAll('.tab').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('.tab').forEach((b) => b.classList.remove('active'));
-      document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
-      btn.classList.add('active');
-      document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
-    });
+    btn.addEventListener('click', () => showTab(btn.dataset.tab));
   });
 
   // ---------- Render ----------
   function render() {
-    renderMeds();
+    renderDept();
     renderHistory();
   }
 
-  function renderMeds() {
-    medsList.innerHTML = '';
-    emptyMeds.textContent = 'אין מסופונים בשטח. ניפוק מסופון מתבצע בטופס שלמעלה.';
-    emptyMeds.classList.toggle('hidden', state.meds.length > 0);
-
-    state.meds.forEach((med) => {
-      const li = document.createElement('li');
-      li.className = 'med-card';
-
-      const header = document.createElement('div');
-      header.className = 'med-header';
-      const headerLeft = document.createElement('div');
-      headerLeft.className = 'med-header-left';
-
-      const icon = document.createElement('div');
-      icon.className = 'med-icon';
-      icon.innerHTML = buildTerminalIconSVG();
-
-      const info = document.createElement('div');
-      info.className = 'terminal-info';
-      const name = document.createElement('h3');
-      name.className = 'med-name';
-      name.textContent = med.name;
-      const sub = document.createElement('span');
-      sub.className = 'terminal-sub';
-      const since = med.transferredAt || med.createdAt;
-      sub.textContent = `${med.transferredAt ? 'הועבר' : 'נלקח'} ${formatDateTime(since)}`;
-      const dept = document.createElement('span');
-      dept.className = 'terminal-sub terminal-emp';
-      dept.textContent = departmentLabel(med.employee);
-      info.append(name, sub, dept);
-      if (med.receiver) {
-        const recv = document.createElement('span');
-        recv.className = 'terminal-sub';
-        recv.textContent = receiverText(med.receiver);
-        info.append(recv);
-      }
-      headerLeft.append(icon, info);
-
-      const status = document.createElement('span');
-      status.className = 'status-chip';
-      status.textContent = 'בשטח';
-      header.append(headerLeft, status);
-
-      const actions = document.createElement('div');
-      actions.className = 'med-actions';
-      const returnBtn = document.createElement('button');
-      returnBtn.className = 'took-btn';
-      returnBtn.textContent = 'החזרת מסופון';
-      returnBtn.addEventListener('click', () => openIssueScreen('return', med));
-      actions.append(returnBtn);
-
-      li.append(header, actions);
-      medsList.append(li);
+  function card({ serial, chip, chipOut, lines, actions }) {
+    const li = document.createElement('li');
+    li.className = 'med-card';
+    const header = document.createElement('div');
+    header.className = 'med-header';
+    const headerLeft = document.createElement('div');
+    headerLeft.className = 'med-header-left';
+    const icon = document.createElement('div');
+    icon.className = 'med-icon';
+    icon.innerHTML = buildTerminalIconSVG();
+    const info = document.createElement('div');
+    info.className = 'terminal-info';
+    const name = document.createElement('h3');
+    name.className = 'med-name';
+    name.textContent = serial;
+    info.append(name);
+    lines.forEach(([text, cls]) => {
+      if (!text) return;
+      const s = document.createElement('span');
+      s.className = 'terminal-sub' + (cls ? ' ' + cls : '');
+      s.textContent = text;
+      info.append(s);
     });
+    headerLeft.append(icon, info);
+    const status = document.createElement('span');
+    status.className = 'status-chip' + (chipOut ? ' out' : '');
+    status.textContent = chip;
+    header.append(headerLeft, status);
+    li.append(header);
+    if (actions.length) {
+      const bar = document.createElement('div');
+      bar.className = 'med-actions';
+      actions.forEach(([label, fn]) => {
+        const b = document.createElement('button');
+        b.className = 'took-btn';
+        b.type = 'button';
+        b.textContent = label;
+        b.addEventListener('click', fn);
+        bar.append(b);
+      });
+      li.append(bar);
+    }
+    return li;
   }
 
+  function sinceText(serial) {
+    const med = state.meds.find((m) => m.name === serial);
+    if (!med) return '';
+    const at = med.transferredAt || med.createdAt;
+    return `${med.transferredAt ? 'הועבר' : 'הושאל'} ${formatDateTime(at)}`;
+  }
+
+  function renderDept() {
+    $('#deptTitle').textContent = session.name ? `מחלקת ${session.name.replace(/^מחלקת\s+/, '')}` : 'המחלקה שלי';
+    $('#deptLoading').classList.toggle('hidden', loaded);
+
+    const own = state.inventory.filter((t) => t.home && t.home.id === myDeptId)
+      .sort((a, b) => (a.lent === b.lent ? a.serial.localeCompare(b.serial) : a.lent ? 1 : -1));
+    const borrowed = state.inventory.filter((t) => t.lent && t.holder && t.holder.id === myDeptId)
+      .sort((a, b) => a.serial.localeCompare(b.serial));
+
+    $('#statHome').textContent = own.filter((t) => !t.lent).length;
+    $('#statLentOut').textContent = own.filter((t) => t.lent).length;
+    $('#statBorrowed').textContent = borrowed.length;
+
+    const ownList = $('#ownList');
+    ownList.innerHTML = '';
+    own.forEach((t) => {
+      ownList.append(card({
+        serial: t.serial,
+        chip: t.lent ? 'הושאל' : 'בבית',
+        chipOut: t.lent,
+        lines: t.lent
+          ? [[`אצל ${departmentLabel(t.holder)}`, 'terminal-emp'], [sinceText(t.serial)], [receiverText(t.receiver)]]
+          : [['במחלקה']],
+        actions: t.lent ? [['החזרה הביתה', () => openForm('return', t.serial)]] : [],
+      }));
+    });
+    $('#emptyOwn').classList.toggle('hidden', !loaded || own.length > 0);
+
+    const borrowedList = $('#borrowedList');
+    borrowedList.innerHTML = '';
+    borrowed.forEach((t) => {
+      borrowedList.append(card({
+        serial: t.serial,
+        chip: 'הושאל אלינו',
+        chipOut: true,
+        lines: [[`שייך ל${departmentLabel(t.home)}`, 'terminal-emp'], [sinceText(t.serial)], [receiverText(t.receiver)]],
+        actions: [['החזרה', () => openForm('return', t.serial)], ['העברה', () => openForm('transfer', t.serial)]],
+      }));
+    });
+    $('#emptyBorrowed').classList.toggle('hidden', !loaded || borrowed.length > 0);
+  }
+
+  // Movements that involve this department
   function renderHistory() {
     historyList.innerHTML = '';
-    emptyHistory.classList.toggle('hidden', state.history.length > 0);
+    const mine = state.history.filter((h) =>
+      [h.fromEmployee, h.toEmployee].some((d) => d && d.id === myDeptId));
+    emptyHistory.classList.toggle('hidden', mine.length > 0);
 
-    [...state.history].sort((a, b) => b.takenAt - a.takenAt).forEach((entry) => {
+    [...mine].sort((a, b) => b.takenAt - a.takenAt).forEach((entry) => {
       const li = document.createElement('li');
       li.className = 'history-item';
       const left = document.createElement('div');
@@ -164,46 +211,58 @@
       const icon = document.createElement('div');
       icon.className = 'history-icon';
       icon.innerHTML = buildTerminalIconSVG();
-
       const info = document.createElement('div');
       info.className = 'history-info';
       const name = document.createElement('span');
       name.className = 'history-name';
-      name.textContent = `${entry.name} · ${entry.action}`;
+      name.textContent = `${entry.name} · ${entry.action === 'נלקח' ? 'הושאל' : entry.action}`;
       info.append(name);
-
       const line = (text) => {
+        if (!text) return;
         const s = document.createElement('span');
         s.className = 'history-time';
         s.textContent = text;
         info.append(s);
       };
-      if (entry.action === 'הועבר' && entry.fromEmployee) {
-        line(`ממחלקת ${departmentLabel(entry.fromEmployee)} אל ${departmentLabel(entry.employee)}`);
-      } else {
-        line(`מחלקה: ${departmentLabel(entry.employee)}`);
-      }
-      if (entry.receiver) line(receiverText(entry.receiver));
+      line(`מ${departmentLabel(entry.fromEmployee)} אל ${departmentLabel(entry.toEmployee)}`);
+      line(receiverText(entry.receiver));
       line(formatDateTime(entry.takenAt));
-
       left.append(icon, info);
       li.append(left);
       historyList.append(li);
     });
   }
 
-  // ---------- Issue / transfer / return form ----------
-  let scanMode = 'take'; // 'take' | 'return' | 'transfer'
-  let issueMed = null; // the terminal being returned
+  // ---------- Lend / transfer / return form ----------
+  let scanMode = 'take'; // 'take' (lend) | 'transfer' | 'return'
   let issueClockTimer = null;
   let deptOptions = [];
 
+  const MODE_TEXT = {
+    take: {
+      title: 'השאלת מסופון',
+      instruction: 'אני מאשר/ת בחתימתי כי קיבלתי את המסופון לידיי ואני אחראי/ת עליו עד להחזרתו.',
+      button: 'אישור השאלה',
+    },
+    transfer: {
+      title: 'העברת מסופון בין מחלקות',
+      instruction: 'אני מאשר/ת בחתימתי את קבלת המסופון בהעברה ממחלקה אחרת, ומרגע זה הוא באחריותי עד להחזרתו.',
+      button: 'אישור העברה',
+    },
+    return: {
+      title: 'החזרת מסופון למחלקת הבית',
+      instruction: 'אני מאשר/ת בחתימתי כי החזרתי את המסופון ומרגע זה הוא אינו באחריותי.',
+      button: 'אישור החזרה',
+    },
+  };
+
   function fillDeptSelect() {
     deptOptions = state.employees.filter((e) => e.active !== false);
+    const keep = recvDept.value;
     recvDept.innerHTML = '';
     const placeholder = document.createElement('option');
     placeholder.value = '';
-    placeholder.textContent = deptOptions.length ? 'בחר מחלקה…' : 'אין מחלקות במערכת – הוסף בצד המנהל';
+    placeholder.textContent = deptOptions.length ? 'בחר מחלקה…' : 'אין מחלקות במערכת';
     recvDept.append(placeholder);
     deptOptions.forEach((d) => {
       const opt = document.createElement('option');
@@ -211,6 +270,7 @@
       opt.textContent = d.name || `קוד ${d.code}`;
       recvDept.append(opt);
     });
+    if (deptOptions.some((d) => d.id === keep)) recvDept.value = keep;
   }
 
   function selectedDept() {
@@ -228,85 +288,95 @@
 
   // Checks the typed number against the current mode and shows the terminal's status
   function resolveSerial() {
-    if (scanMode === 'return') return { ok: true, serial: issueMed.name };
     const serial = db.normalizeSerial(issueSerial.value);
     const setStatus = (text) => { signStatus.textContent = text; };
+    signFromDept.textContent = '—';
+    signToDept.textContent = '—';
     if (!serial) {
       setStatus('—');
-      if (scanMode === 'transfer') signFromDept.textContent = '—';
       return { ok: false, serial };
     }
     if (!db.isValidSerial(serial)) {
       setStatus('—');
-      if (scanMode === 'transfer') signFromDept.textContent = '—';
       return { ok: false, serial, error: 'יש להקליד 3 ספרות של מספר המסופון, למשל 692' };
     }
-    const out = state.meds.find((m) => m.name === serial);
     const item = state.inventory.find((t) => t.serial === serial);
-    if (scanMode === 'transfer') {
-      if (!out) {
-        setStatus(item ? 'במחסן' : 'לא רשום במלאי');
-        signFromDept.textContent = '—';
-        return { ok: false, serial, error: `${serial} אינו בשטח – לא ניתן להעביר` };
-      }
-      setStatus(`בשטח · ${departmentLabel(out.employee)}`);
-      signFromDept.textContent = departmentLabel(out.employee);
-      return { ok: true, serial, source: out };
-    }
-    // take
     if (!item) {
       setStatus('לא רשום במלאי');
       return { ok: false, serial, error: `${serial} אינו רשום במלאי – בדוק את המספר` };
     }
-    if (out) {
-      setStatus(`בשטח · ${departmentLabel(out.employee)}`);
-      return { ok: false, serial, error: `${serial} כבר בשטח אצל ${departmentLabel(out.employee)} – יש להשתמש בהעברה` };
+    setStatus(statusText(item));
+    if (scanMode === 'take') {
+      if (item.lent) {
+        return { ok: false, serial, item, error: `${serial} כבר מושאל ל${departmentLabel(item.holder)} – יש להשתמש בהעברה` };
+      }
+      setStatus(`${statusText(item)} · זמין להשאלה ✓`);
+      return { ok: true, serial, item };
     }
-    setStatus('במחסן · זמין לניפוק ✓');
-    return { ok: true, serial };
+    // transfer / return: the terminal must be lent out
+    if (!item.lent) {
+      return {
+        ok: false, serial, item,
+        error: `${serial} נמצא בבית ב${departmentLabel(item.home)} – ${scanMode === 'transfer' ? 'יש להשתמש בהשאלה' : 'אין מה להחזיר'}`,
+      };
+    }
+    signFromDept.textContent = departmentLabel(item.holder);
+    signToDept.textContent = departmentLabel(item.home);
+    return { ok: true, serial, item };
   }
 
-  function openIssueScreen(mode, med) {
-    scanMode = mode === 'return' || mode === 'transfer' ? mode : 'take';
-    issueMed = scanMode === 'return' ? med : null;
-    const isReturn = scanMode === 'return';
-    const isTransfer = scanMode === 'transfer';
+  function setMode(mode) {
+    scanMode = MODE_TEXT[mode] ? mode : 'take';
+    document.querySelectorAll('.mode-picker .role-option').forEach((b) => {
+      const on = b.dataset.mode === scanMode;
+      b.classList.toggle('selected', on);
+      b.setAttribute('aria-pressed', on);
+    });
+    const t = MODE_TEXT[scanMode];
+    signTitle.textContent = t.title;
+    signInstruction.textContent = t.instruction;
+    scanConfirmBtn.textContent = t.button;
+    signFromDeptRow.classList.toggle('hidden', scanMode === 'take');
+    signToDeptRow.classList.toggle('hidden', scanMode !== 'return');
+    receiverFields.classList.toggle('hidden', scanMode === 'return');
+  }
 
-    signTitle.textContent = isReturn ? 'החזרת מסופון' : isTransfer ? 'קבלת מסופון בהעברה' : 'ניפוק מסופון';
-    signInstruction.textContent = isReturn
-      ? 'אני מאשר/ת בחתימתי כי החזרתי את המסופון ומרגע זה הוא אינו באחריותי.'
-      : isTransfer
-        ? 'אני מאשר/ת בחתימתי את קבלת המסופון בהעברה ממחלקה אחרת, ומרגע זה הוא באחריותי עד להחזרתו.'
-        : 'אני מאשר/ת בחתימתי כי קיבלתי את המסופון לידיי ואני אחראי/ת עליו עד להחזרתו.';
-    scanConfirmBtn.textContent = isReturn ? 'אישור החזרה' : isTransfer ? 'אישור העברה' : 'מסירת מסופון';
-    signBackBtn.textContent = isReturn || isTransfer ? 'ביטול' : 'ניקוי';
-
+  // Opens the form in a mode, optionally with a terminal number already filled in
+  function openForm(mode, serial) {
+    setMode(mode);
+    signBackBtn.textContent = 'ניקוי';
     signIssuer.textContent = session.name || '—';
     const tick = () => { signDateTime.textContent = formatDateTime(Date.now()); };
     tick();
     clearInterval(issueClockTimer);
     issueClockTimer = setInterval(tick, 30 * 1000);
 
-    signFromDeptRow.classList.toggle('hidden', !isTransfer);
-    signFromDept.textContent = '—';
-    signToDeptRow.classList.toggle('hidden', !isReturn);
-    issueSerial.value = isReturn ? med.name.replace(/^RF/, '') : '';
-    issueSerial.readOnly = isReturn;
-    signStatus.textContent = isReturn ? `בשטח · ${departmentLabel(med.employee)}` : '—';
-    receiverFields.classList.toggle('hidden', isReturn);
+    issueSerial.value = serial ? serial.replace(/^RF/, '') : '';
     fillDeptSelect();
     recvDept.value = '';
     recvName.value = '';
     recvPhone.value = '';
     hideIssueError();
-
-    if (isReturn || isTransfer) signScreen.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    resolveSerial();
+    showTab('meds');
+    if (serial) signScreen.scrollIntoView({ behavior: 'smooth', block: 'start' });
     requestAnimationFrame(() => {
       resizeSignaturePad();
       clearSignature();
-      if (!isReturn) issueSerial.focus({ preventScroll: !isTransfer });
+      if (!serial) issueSerial.focus({ preventScroll: true });
+      else if (scanMode !== 'return') recvName.focus({ preventScroll: true });
     });
   }
+
+  document.querySelectorAll('.mode-picker .role-option').forEach((b) => {
+    b.addEventListener('click', () => {
+      setMode(b.dataset.mode);
+      hideIssueError();
+      const r = resolveSerial();
+      if (issueSerial.value && !r.ok && r.error) showIssueError(r.error);
+      updateConfirmState();
+    });
+  });
 
   function updateConfirmState() {
     const receiverOk = scanMode === 'return' || (recvName.value.trim() && selectedDept());
@@ -327,7 +397,7 @@
     const r = resolveSerial();
     if (!r.ok && r.error) showIssueError(r.error);
   });
-  // Enter after typing the number: check it and move on to the receiver's name
+  // Enter after typing the number: check it and move on
   issueSerial.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter') return;
     e.preventDefault();
@@ -341,7 +411,7 @@
   });
 
   function resetForm() {
-    openIssueScreen('take');
+    openForm(scanMode);
     if (reloadPending) location.reload();
   }
   signBackBtn.addEventListener('click', resetForm);
@@ -354,19 +424,20 @@
       return;
     }
     const dept = selectedDept();
-    if (scanMode !== 'return' && !dept) {
-      showIssueError('יש לבחור מחלקה מקבלת');
-      return;
-    }
-    if (scanMode === 'transfer' && resolved.source.employee && resolved.source.employee.id === dept.id) {
-      showIssueError('המסופון כבר נמצא במחלקה שנבחרה – אין צורך בהעברה');
-      return;
+    if (scanMode !== 'return') {
+      if (!dept) { showIssueError('יש לבחור מחלקה מקבלת'); return; }
+      const item = resolved.item;
+      if (scanMode === 'take' && item.home && item.home.id === dept.id) {
+        showIssueError(`${resolved.serial} כבר בבית ב${dept.name} – בחר מחלקה אחרת`);
+        return;
+      }
+      if (scanMode === 'transfer' && item.holder && item.holder.id === dept.id) {
+        showIssueError('המסופון כבר נמצא במחלקה שנבחרה');
+        return;
+      }
     }
 
-    const params = {
-      serial: resolved.serial,
-      signature: exportSignature(),
-    };
+    const params = { serial: resolved.serial, signature: exportSignature() };
     if (scanMode !== 'return') {
       params.toDeptId = dept.id;
       params.receiverName = recvName.value.trim();
@@ -393,8 +464,6 @@
       updateConfirmState();
     }
   });
-
-  $('#transferBtn').addEventListener('click', () => openIssueScreen('transfer'));
 
   // ---------- Signature pad ----------
   const signaturePad = $('#signaturePad');
@@ -551,9 +620,7 @@
   }
 
   // ---------- Init ----------
-  emptyMeds.textContent = 'טוען…';
-  emptyMeds.classList.remove('hidden');
-  openIssueScreen('take');
+  openForm('take');
   refresh();
   setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, POLL_MS);
   document.addEventListener('visibilitychange', () => {

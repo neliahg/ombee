@@ -13,20 +13,22 @@
  */
 
 // Bump on every change; shown when the /exec URL is opened, to confirm which code is deployed
-const VERSION = '2026-12-08.1';
+const VERSION = '2026-12-08.2';
 
 const SIGNATURES_FOLDER_ID = '1XpfwmPgqcfAEOBLOKYRDo06whQmVOTej';
 const SESSION_DAYS = 30;
 
-const STATUS_IN_STOCK = 'במחסן';
-const STATUS_OUT = 'בשטח';
-const ACTION_TAKE = 'נלקח';
+// Every terminal has a home department (Devices.department_id). It is either at home,
+// or lent to another department (Devices.holder_department_id).
+const STATUS_HOME = 'בבית';
+const STATUS_LENT = 'הושאל';
+const ACTION_LEND = 'הושאל';
 const ACTION_RETURN = 'הוחזר';
 const ACTION_TRANSFER = 'הועבר';
 
 // Columns stored as plain text so values like "0501234567" or "00123" keep their leading zeros
 const TEXT_COLUMNS = ['admin_id', 'username', 'password', 'dept_id', 'code', 'serial',
-  'department_id', 'receiver_phone', 'movement_id', 'from_department_id', 'to_department_id',
+  'department_id', 'holder_department_id', 'receiver_phone', 'movement_id', 'from_department_id', 'to_department_id',
   'signature_file_id'];
 const DATE_COLUMNS = ['created_at', 'added_at', 'last_movement_at', 'timestamp'];
 
@@ -67,6 +69,7 @@ function handle_(req) {
 
   const session = getSession_(req.token);
   if (!session) throw new Error('SESSION_EXPIRED');
+  ensureSchema_();
   const managerOnly = () => {
     if (session.role !== 'manager') throw new Error('פעולה זו מותרת למנהל בלבד');
   };
@@ -79,7 +82,7 @@ function handle_(req) {
     case 'return': return withLock_(() => return_(session, req));
 
     case 'getSignature': managerOnly(); return getSignature_(req.fileId);
-    case 'addDevice': managerOnly(); return withLock_(() => importDevices_([req]));
+    case 'addDevice': managerOnly(); return withLock_(() => importDevices_([{ serial: req.serial, home: req.homeDeptId }]));
     case 'importDevices': managerOnly(); return withLock_(() => importDevices_(req.rows || []));
     case 'removeDevice': managerOnly(); return withLock_(() => removeDevice_(req.serial));
     case 'addDepartment': managerOnly(); return withLock_(() => importDepartments_([req], true));
@@ -208,10 +211,12 @@ function load_() {
       id: String(d.dept_id), name: String(d.name), code: String(d.code), active: isActive_(d.active),
     })),
     devices: readTable_('Devices').map((d) => ({
-      serial: String(d.serial), status: String(d.status) || STATUS_IN_STOCK,
-      departmentId: String(d.department_id), receiverName: String(d.receiver_name),
-      receiverPhone: String(d.receiver_phone), lastMovementAt: ts_(d.last_movement_at),
-      notes: String(d.notes), addedAt: ts_(d.added_at),
+      serial: String(d.serial),
+      homeDepartmentId: clean_(d.department_id),
+      holderDepartmentId: isLent_(d) ? clean_(d.holder_department_id) : '',
+      lent: isLent_(d),
+      receiverName: String(d.receiver_name), receiverPhone: String(d.receiver_phone),
+      lastMovementAt: ts_(d.last_movement_at), notes: String(d.notes), addedAt: ts_(d.added_at),
     })),
     movements: readTable_('Movements').map((m) => ({
       id: String(m.movement_id), timestamp: ts_(m.timestamp), action: String(m.action),
@@ -223,59 +228,109 @@ function load_() {
   };
 }
 
+/** Lent = held by a department other than its home department. */
+function isLent_(d) {
+  const holder = clean_(d.holder_department_id);
+  return holder !== '' && holder !== clean_(d.department_id);
+}
+
+/**
+ * One-time upgrade of the Devices tab: adds the holder_department_id column and
+ * switches the status values/dropdown to בבית / הושאל.
+ */
+function ensureSchema_() {
+  const props = PropertiesService.getScriptProperties();
+  if (props.getProperty('schema') === '2') return;
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(20000)) return;
+  try {
+    if (props.getProperty('schema') === '2') return;
+    const sh = sheet_('Devices');
+    let headers = headers_(sh);
+    if (headers.indexOf('holder_department_id') < 0) {
+      const col = headers.length + 1;
+      const cell = sh.getRange(1, col);
+      try { sh.getRange(1, headers.length).copyTo(cell, { formatOnly: true }); } catch (e) {}
+      cell.setValue('holder_department_id');
+      headers = headers_(sh);
+    }
+    const statusCol = headers.indexOf('status') + 1;
+    if (statusCol > 0) {
+      readTable_('Devices').forEach((d) => {
+        const want = isLent_(d) ? STATUS_LENT : STATUS_HOME;
+        if (String(d.status) !== want) sh.getRange(d._row, statusCol).setValue(want);
+      });
+      try {
+        const rule = SpreadsheetApp.newDataValidation()
+          .requireValueInList([STATUS_HOME, STATUS_LENT], true).setAllowInvalid(true).build();
+        sh.getRange(2, statusCol, sh.getMaxRows() - 1, 1).setDataValidation(rule);
+      } catch (e) {}
+    }
+    props.setProperty('schema', '2');
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 // ---------- Movements ----------
 
+// Lend: from the home department to another department
 function issue_(session, req) {
   const serial = normalizeSerial_(req.serial);
   const dept = requireActiveDept_(req.toDeptId);
   const receiver = requireReceiver_(req);
   const device = findDevice_(serial);
   if (!device) throw new Error('מסופון ' + serial + ' אינו רשום במלאי');
-  if (device.status === STATUS_OUT) {
-    throw new Error('המסופון כבר בשטח אצל ' + deptName_(device.department_id) + ' – יש להשתמש בהעברה');
+  const home = clean_(device.department_id);
+  if (isLent_(device)) {
+    throw new Error(serial + ' כבר מושאל ל' + deptName_(device.holder_department_id) + ' – יש להשתמש בהעברה');
   }
+  if (home === clean_(dept.dept_id)) throw new Error(serial + ' כבר בבית במחלקה ' + dept.name);
   const now = new Date();
-  const signatureId = saveSignature_(req.signature, serial, ACTION_TAKE, now);
+  const signatureId = saveSignature_(req.signature, serial, ACTION_LEND, now);
   updateRow_('Devices', device._row, {
-    status: STATUS_OUT, department_id: dept.dept_id, receiver_name: receiver.name,
+    status: STATUS_LENT, holder_department_id: dept.dept_id, receiver_name: receiver.name,
     receiver_phone: receiver.phone, last_movement_at: now,
   });
-  appendMovement_(now, ACTION_TAKE, device, '', dept.dept_id, receiver, session, signatureId);
+  appendMovement_(now, ACTION_LEND, device, home, dept.dept_id, receiver, session, signatureId);
   return {};
 }
 
+// Transfer: from the department holding it straight to another one (back home counts as a return)
 function transfer_(session, req) {
   const serial = normalizeSerial_(req.serial);
   const dept = requireActiveDept_(req.toDeptId);
-  const receiver = requireReceiver_(req);
   const device = findDevice_(serial);
-  if (!device || device.status !== STATUS_OUT) throw new Error('המסופון אינו רשום כנמצא בשטח – לא ניתן להעביר');
-  if (String(device.department_id) === String(dept.dept_id)) {
-    throw new Error('המסופון כבר נמצא במחלקה שנבחרה – אין צורך בהעברה');
-  }
+  if (!device) throw new Error('מסופון ' + serial + ' אינו רשום במלאי');
+  if (!isLent_(device)) throw new Error(serial + ' נמצא בבית – יש להשתמש בהשאלה');
+  const from = clean_(device.holder_department_id);
+  if (from === clean_(dept.dept_id)) throw new Error('המסופון כבר נמצא במחלקה שנבחרה');
+  if (clean_(device.department_id) === clean_(dept.dept_id)) return return_(session, req);
+  const receiver = requireReceiver_(req);
   const now = new Date();
-  const from = String(device.department_id);
   const signatureId = saveSignature_(req.signature, serial, ACTION_TRANSFER, now);
   updateRow_('Devices', device._row, {
-    department_id: dept.dept_id, receiver_name: receiver.name,
+    status: STATUS_LENT, holder_department_id: dept.dept_id, receiver_name: receiver.name,
     receiver_phone: receiver.phone, last_movement_at: now,
   });
   appendMovement_(now, ACTION_TRANSFER, device, from, dept.dept_id, receiver, session, signatureId);
   return {};
 }
 
+// Return: back to the home department
 function return_(session, req) {
   const serial = normalizeSerial_(req.serial);
   const device = findDevice_(serial);
-  if (!device || device.status !== STATUS_OUT) throw new Error('המסופון אינו רשום כנמצא בשטח');
+  if (!device) throw new Error('מסופון ' + serial + ' אינו רשום במלאי');
+  if (!isLent_(device)) throw new Error(serial + ' כבר בבית');
   const now = new Date();
-  const from = String(device.department_id);
+  const from = clean_(device.holder_department_id);
   const receiver = { name: String(device.receiver_name), phone: String(device.receiver_phone) };
   const signatureId = saveSignature_(req.signature, serial, ACTION_RETURN, now);
   updateRow_('Devices', device._row, {
-    status: STATUS_IN_STOCK, department_id: '', receiver_name: '', receiver_phone: '', last_movement_at: now,
+    status: STATUS_HOME, holder_department_id: '', receiver_name: '', receiver_phone: '', last_movement_at: now,
   });
-  appendMovement_(now, ACTION_RETURN, device, from, '', receiver, session, signatureId);
+  appendMovement_(now, ACTION_RETURN, device, from, clean_(device.department_id), receiver, session, signatureId);
   return {};
 }
 
@@ -340,36 +395,50 @@ function getSignature_(fileId) {
 
 // ---------- Devices ----------
 
+// rows: [{ serial, home }] – home is the home department's id or name
 function importDevices_(rows) {
   const existing = new Set(readTable_('Devices').map((d) => normalizeSerial_(d.serial)));
+  const depts = readTable_('Departments');
+  const findHome = (v) => {
+    const key = clean_(v);
+    const d = depts.find((x) => clean_(x.dept_id) === key || clean_(x.name) === key);
+    return d ? clean_(d.dept_id) : '';
+  };
   let added = 0;
   let skipped = 0;
   const invalid = [];
+  const noHome = [];
   const now = new Date();
   rows.forEach((r) => {
     const raw = clean_(r.serial);
     if (!raw) return;
     const serial = normalizeSerial_(raw);
     if (!SERIAL_RE.test(serial)) { invalid.push(raw); return; }
+    const home = findHome(r.home);
+    if (!home) { noHome.push(serial); return; }
     if (existing.has(serial)) { skipped++; return; }
     existing.add(serial);
     appendRow_('Devices', {
-      serial: serial, status: STATUS_IN_STOCK,
-      department_id: '', receiver_name: '', receiver_phone: '', last_movement_at: '', notes: '', added_at: now,
+      serial: serial, status: STATUS_HOME, department_id: home, holder_department_id: '',
+      receiver_name: '', receiver_phone: '', last_movement_at: '', notes: '', added_at: now,
     });
     added++;
   });
   if (rows.length === 1) {
     if (invalid.length) throw new Error(SERIAL_FORMAT_ERROR);
+    if (noHome.length) throw new Error('יש לבחור מחלקת בית למסופון');
     if (skipped) throw new Error('מסופון ' + normalizeSerial_(rows[0].serial) + ' כבר קיים במלאי');
   }
-  return { added: added, skipped: skipped, invalid: invalid.slice(0, 10), invalidCount: invalid.length };
+  return {
+    added: added, skipped: skipped, invalid: invalid.slice(0, 10), invalidCount: invalid.length,
+    noHome: noHome.slice(0, 10), noHomeCount: noHome.length,
+  };
 }
 
 function removeDevice_(serial) {
   const device = findDevice_(serial);
   if (!device) throw new Error('המסופון לא נמצא');
-  if (device.status === STATUS_OUT) throw new Error('לא ניתן להסיר מסופון שנמצא בשטח – יש להחזיר אותו קודם');
+  if (isLent_(device)) throw new Error('לא ניתן להסיר מסופון מושאל – יש להחזיר אותו קודם');
   SpreadsheetApp.getActive().getSheetByName('Devices').deleteRow(device._row);
   return {};
 }
@@ -417,8 +486,9 @@ function setDepartmentActive_(id, active) {
 function removeDepartment_(id) {
   const dept = readTable_('Departments').find((d) => String(d.dept_id) === String(id));
   if (!dept) throw new Error('המחלקה לא נמצאה');
-  const holds = readTable_('Devices').some((d) => String(d.department_id) === String(id));
-  if (holds) throw new Error('למחלקה יש מסופונים בשטח – לא ניתן להסיר אותה');
+  const holds = readTable_('Devices').some((d) =>
+    clean_(d.department_id) === String(id) || clean_(d.holder_department_id) === String(id));
+  if (holds) throw new Error('למחלקה יש מסופונים (בבית או מושאלים) – לא ניתן להסיר אותה');
   const used = readTable_('Movements').some((m) =>
     String(m.from_department_id) === String(id) || String(m.to_department_id) === String(id));
   if (used) throw new Error('למחלקה יש היסטוריית תנועות – אפשר רק להפוך אותה ללא פעילה');

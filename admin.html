@@ -61,7 +61,7 @@
       <div class="stats-row">
         <div class="stat-card">
           <strong id="statOut">0</strong>
-          <span>מסופונים בשטח</span>
+          <span>מושאלים</span>
         </div>
         <div class="stat-card">
           <strong id="statToday">0</strong>
@@ -81,7 +81,7 @@
           <thead>
             <tr>
               <th>מסופון</th>
-              <th>מחלקה</th>
+              <th>שייך ל / אצל</th>
               <th>תנועה אחרונה</th>
               <th>סטטוס</th>
             </tr>
@@ -94,9 +94,9 @@
       <h3 class="report-title">מלאי וסטטוס לפי מחלקה</h3>
       <ul id="deptInventoryList" class="dept-inv-list"></ul>
 
-      <h3 class="report-title">מסופונים בשטח — פירוט וחתימות</h3>
+      <h3 class="report-title">מסופונים מושאלים — פירוט וחתימות</h3>
       <ul id="terminalsList" class="meds-list"></ul>
-      <p id="emptyTerminals" class="empty hidden">אין מסופונים בשטח כרגע. כשמחלקה תיקח מסופון הוא יופיע כאן.</p>
+      <p id="emptyTerminals" class="empty hidden">אין כרגע מסופונים מושאלים. כל המסופונים בבית.</p>
     </section>
 
     <section id="tab-history" class="tab-panel">
@@ -115,13 +115,14 @@
         ייבוא מסופונים מאקסל
       </button>
       <input type="file" id="importFileInput" accept=".xlsx,.xls,.csv,.txt" class="hidden" />
-      <p class="hint import-hint">קובץ Excel (xlsx) או CSV — עמודה ראשונה: מספר מסופון (למשל RF692).</p>
+      <p class="hint import-hint">קובץ Excel (xlsx) או CSV — עמודה ראשונה: מספר מסופון (למשל RF692), עמודה שנייה: מחלקת הבית (שם המחלקה).</p>
 
       <form id="addTerminalForm" class="emp-add-form">
         <span class="rf-row emp-rf" dir="ltr">
           <span class="rf-tag" aria-hidden="true">RF</span>
           <input type="text" id="newTerminalSerial" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="692" aria-label="מספר מסופון (ספרות בלבד)" />
         </span>
+        <select id="newTerminalHome" aria-label="מחלקת בית"></select>
         <button type="submit" class="primary-btn emp-add-btn">הוסף מסופון</button>
       </form>
       <p id="importStatus" class="import-status hidden"></p>
@@ -181,9 +182,9 @@
       </div>
       <p id="repHistoryEmpty" class="empty hidden">אין פעולות בתקופה שנבחרה.</p>
 
-      <h3 class="report-title">מסופונים בשטח מעל 3 ימים</h3>
+      <h3 class="report-title">מושאלים מעל 3 ימים</h3>
       <ul id="repOverdue" class="report-list"></ul>
-      <p id="repOverdueEmpty" class="empty hidden">אין מסופונים החורגים מ-3 ימים בשטח.</p>
+      <p id="repOverdueEmpty" class="empty hidden">אין מסופונים שמושאלים יותר מ-3 ימים.</p>
 
       <button type="button" id="exportCsvBtn" class="secondary-btn">ייצוא דו״ח מסופונים לאקסל</button>
     </section>

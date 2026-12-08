@@ -169,6 +169,7 @@
     renderTerminals(state);
     renderHistory(state);
     renderInventory(state);
+    fillHomeSelect(state);
     renderReports(state);
     renderEmployees(state);
     renderAdmins();
@@ -507,7 +508,7 @@
     const cutoff = reportCutoff();
     const entries = state.history.filter((h) => h.takenAt >= cutoff);
 
-    const takenCount = entries.filter((h) => h.action === 'נלקח').length;
+    const takenCount = entries.filter((h) => (h.action === 'הושאל' || h.action === 'נלקח')).length;
     const returnedCount = entries.filter((h) => h.action === 'הוחזר').length;
     repTaken.textContent = takenCount;
     repReturned.textContent = returnedCount;
@@ -518,7 +519,7 @@
       const key = empKey(h.employee);
       if (!byEmp.has(key)) byEmp.set(key, { employee: h.employee, taken: 0, returned: 0 });
       const rec = byEmp.get(key);
-      if (h.action === 'נלקח') rec.taken++;
+      if ((h.action === 'הושאל' || h.action === 'נלקח')) rec.taken++;
       if (h.action === 'הוחזר') rec.returned++;
     });
     // Currently holding, per employee (regardless of the period filter)
@@ -578,7 +579,7 @@
 
       const actionTd = document.createElement('td');
       const action = document.createElement('span');
-      const actionClass = { 'נלקח': 'action-taken', 'הוחזר': 'action-returned', 'הועבר': 'action-transferred' }[h.action] || '';
+      const actionClass = { 'הושאל': 'action-taken', 'נלקח': 'action-taken', 'הוחזר': 'action-returned', 'הועבר': 'action-transferred' }[h.action] || '';
       action.className = 'action-label ' + actionClass;
       action.textContent = h.action || '—';
       actionTd.append(action);
@@ -589,8 +590,8 @@
 
       const nameTd = document.createElement('td');
       nameTd.className = 'cell-name';
-      nameTd.textContent = h.action === 'הועבר' && h.fromEmployee
-        ? `${employeeName(h.fromEmployee)} ← ${employeeName(h.employee)}`
+      nameTd.textContent = h.fromEmployee && h.toEmployee
+        ? `${employeeName(h.fromEmployee)} ← ${employeeName(h.toEmployee)}`
         : employeeName(h.employee);
 
       const recvTd = document.createElement('td');
@@ -675,7 +676,7 @@
       const days = Math.floor((now - (m.createdAt || now)) / (24 * 60 * 60 * 1000));
       const stats = document.createElement('span');
       stats.className = 'report-row-stats';
-      stats.textContent = `בשטח ${days} ימים (נלקח ${formatDateTime(m.createdAt || now)})`;
+      stats.textContent = `מושאל ${days} ימים (שייך ל${employeeLabel(m.home)}, הושאל ${formatDateTime(m.createdAt || now)})`;
 
       li.append(name, stats);
       repOverdue.append(li);
@@ -747,9 +748,7 @@
     }
     emptyInventory.classList.add('hidden');
 
-    const outSerials = new Set(state.meds.map((m) => m.name));
-
-    state.inventory.forEach((item) => {
+    [...state.inventory].sort((a, b) => a.serial.localeCompare(b.serial)).forEach((item) => {
       const li = document.createElement('li');
       li.className = 'history-item';
 
@@ -767,7 +766,12 @@
       name.className = 'history-name';
       name.textContent = item.serial;
 
-      info.append(name);
+      const where = document.createElement('span');
+      where.className = 'history-time';
+      where.textContent = item.lent
+        ? `שייך ל${employeeLabel(item.home)} · אצל ${employeeLabel(item.holder)}`
+        : `שייך ל${employeeLabel(item.home)}`;
+      info.append(name, where);
 
       // Last movement of this terminal, from the movements log
       const lastMove = state.history
@@ -781,10 +785,9 @@
       info.append(move);
       left.append(icon, info);
 
-      const isOut = outSerials.has(item.serial);
       const status = document.createElement('span');
-      status.className = 'status-chip' + (isOut ? ' out' : '');
-      status.textContent = isOut ? 'בשטח' : 'במחסן';
+      status.className = 'status-chip' + (item.lent ? ' out' : '');
+      status.textContent = item.lent ? 'הושאל' : 'בבית';
 
       const del = document.createElement('button');
       del.className = 'history-delete';
@@ -839,7 +842,7 @@
   function importRows(rows) {
     const list = rows
       .filter((row, idx) => !(idx === 0 && isHeaderRow(row)))
-      .map((row) => ({ serial: (row[0] || '').toString().trim() }))
+      .map((row) => ({ serial: (row[0] || '').toString().trim(), home: (row[1] || '').toString().trim() }))
       .filter((r) => r.serial);
     return db.importDevices(list);
   }
@@ -853,6 +856,19 @@
   // ---------- Add a single terminal by hand ----------
   const addTerminalForm = $('#addTerminalForm');
   const newTerminalSerial = $('#newTerminalSerial');
+  const newTerminalHome = $('#newTerminalHome');
+
+  function fillHomeSelect(state) {
+    const keep = newTerminalHome.value;
+    newTerminalHome.innerHTML = '<option value="">מחלקת בית…</option>';
+    state.employees.filter((e) => e.active !== false).forEach((e) => {
+      const o = document.createElement('option');
+      o.value = e.id;
+      o.textContent = employeeLabel(e);
+      newTerminalHome.append(o);
+    });
+    if ([...newTerminalHome.options].some((o) => o.value === keep)) newTerminalHome.value = keep;
+  }
 
   newTerminalSerial.addEventListener('input', () => {
     const digits = newTerminalSerial.value.replace(/^\s*rf/i, '').replace(/\D/g, '').slice(0, 3);
@@ -867,8 +883,12 @@
       newTerminalSerial.focus();
       return;
     }
-    const r = await mutate(() => db.addDevice(serial), showImportStatus, `מסופון ${serial} נוסף למלאי`);
-    if (r) addTerminalForm.reset();
+    if (!newTerminalHome.value) {
+      showImportStatus('יש לבחור מחלקת בית למסופון', true);
+      return;
+    }
+    const r = await mutate(() => db.addDevice(serial, newTerminalHome.value), showImportStatus, `מסופון ${serial} נוסף למלאי`);
+    if (r) newTerminalSerial.value = '';
     newTerminalSerial.focus();
   });
 
@@ -881,10 +901,11 @@
     showImportStatus('קורא את הקובץ...', false);
     try {
       const rows = await parseImportFile(file);
-      const { added, skipped, invalid = [], invalidCount = 0 } = await importRows(rows);
+      const { added, skipped, invalid = [], invalidCount = 0, noHome = [], noHomeCount = 0 } = await importRows(rows);
       let msg = added > 0 ? `נוספו ${added} מסופונים למלאי` : 'לא נוספו מסופונים חדשים';
       if (skipped > 0) msg += ` · ${skipped} דולגו (כבר קיימים)`;
       if (invalidCount > 0) msg += ` · ${invalidCount} לא בפורמט RF### (${invalid.join(', ')}${invalidCount > invalid.length ? '…' : ''})`;
+      if (noHomeCount > 0) msg += ` · ${noHomeCount} בלי מחלקת בית מוכרת (${noHome.join(', ')}${noHomeCount > noHome.length ? '…' : ''})`;
       showImportStatus(msg, added === 0);
       await reload();
     } catch (err) {
@@ -901,14 +922,6 @@
   terminalSearch.addEventListener('input', () => renderAllTerminals(current));
 
   function renderAllTerminals(state) {
-    // Every serial the system knows: warehouse inventory, terminals out
-    // in the field, and terminals that only appear in the movements log.
-    const serials = new Set();
-    state.inventory.forEach((t) => serials.add(t.serial));
-    state.meds.forEach((m) => serials.add(m.name));
-    state.history.forEach((h) => { if (h.name) serials.add(h.name); });
-
-    const outBySerial = new Map(state.meds.map((m) => [m.name, m]));
     const lastMoveBySerial = new Map();
     state.history.forEach((h) => {
       const prev = lastMoveBySerial.get(h.name);
@@ -916,47 +929,42 @@
     });
 
     const q = terminalSearch.value.trim().toLowerCase();
-    const rows = [...serials]
-      .map((serial) => {
-        const med = outBySerial.get(serial) || null;
-        const lastMove = lastMoveBySerial.get(serial) || null;
-        return { serial, med, lastMove };
-      })
-      .filter((r) => {
+    const rows = state.inventory
+      .filter((t) => {
         if (!q) return true;
-        const dept = r.med ? employeeLabel(r.med.employee) : '';
-        const recv = (r.med && r.med.receiver && r.med.receiver.name) || '';
-        return `${r.serial} ${dept} ${recv}`.toLowerCase().includes(q);
+        const recv = (t.receiver && t.receiver.name) || '';
+        return `${t.serial} ${employeeLabel(t.home)} ${t.holder ? employeeLabel(t.holder) : ''} ${recv}`.toLowerCase().includes(q);
       })
       .sort((a, b) => {
-        if (!!b.med !== !!a.med) return b.med ? 1 : -1; // out in the field first
-        return a.serial.localeCompare(b.serial, 'he');
+        if (a.lent !== b.lent) return a.lent ? -1 : 1; // lent out first
+        return a.serial.localeCompare(b.serial);
       });
 
     allTerminalsTbody.innerHTML = '';
     allTerminalsWrap.classList.toggle('hidden', rows.length === 0);
     emptyAllTerminals.classList.toggle('hidden', rows.length > 0);
-    rows.forEach((r) => {
+    rows.forEach((t) => {
       const tr = document.createElement('tr');
 
       const serialTd = document.createElement('td');
       serialTd.className = 'cell-num';
-      serialTd.textContent = r.serial;
+      serialTd.textContent = t.serial;
 
       const deptTd = document.createElement('td');
       deptTd.className = 'cell-name';
-      deptTd.textContent = r.med ? employeeLabel(r.med.employee) : '—';
+      deptTd.textContent = t.lent
+        ? `${employeeLabel(t.home)} ← אצל ${employeeLabel(t.holder)}`
+        : employeeLabel(t.home);
 
+      const lastMove = lastMoveBySerial.get(t.serial);
       const moveTd = document.createElement('td');
       moveTd.className = 'cell-num';
-      moveTd.textContent = r.lastMove
-        ? `${r.lastMove.action} · ${formatDateTime(r.lastMove.takenAt)}`
-        : '—';
+      moveTd.textContent = lastMove ? `${lastMove.action} · ${formatDateTime(lastMove.takenAt)}` : '—';
 
       const statusTd = document.createElement('td');
       const chip = document.createElement('span');
-      chip.className = 'status-chip' + (r.med ? ' out' : '');
-      chip.textContent = r.med ? 'בשטח' : 'במחסן';
+      chip.className = 'status-chip' + (t.lent ? ' out' : '');
+      chip.textContent = t.lent ? 'הושאל' : 'בבית';
       statusTd.append(chip);
 
       tr.append(serialTd, deptTd, moveTd, statusTd);
@@ -971,61 +979,54 @@
   function renderDeptInventory(state) {
     const now = Date.now();
     const overdueMs = OVERDUE_DAYS * 24 * 60 * 60 * 1000;
-    const byDept = new Map();
-    state.meds.forEach((m) => {
-      const key = empKey(m.employee);
-      if (!byDept.has(key)) byDept.set(key, []);
-      byDept.get(key).push(m);
-    });
+    const medBySerial = new Map(state.meds.map((m) => [m.name, m]));
+    const sinceText = (serial) => {
+      const m = medBySerial.get(serial);
+      if (!m) return '';
+      return `${m.transferredAt ? 'הועבר' : 'הושאל'} ${formatDateTime(m.transferredAt || m.createdAt)}`;
+    };
+    const isOverdue = (serial) => {
+      const m = medBySerial.get(serial);
+      return !!m && now - (m.createdAt || now) > overdueMs;
+    };
 
-    // Every listed department, plus any department holding terminals that is not listed
-    const depts = state.employees.map((e) => ({ key: empKey(e), emp: e, active: e.active !== false }));
-    const listed = new Set(depts.map((d) => d.key));
-    byDept.forEach((meds, key) => {
-      if (!listed.has(key)) depts.push({ key, emp: meds[0].employee, active: true });
-    });
-    depts.sort((a, b) => {
-      const diff = (byDept.get(b.key) || []).length - (byDept.get(a.key) || []).length;
-      return diff || employeeLabel(a.emp).localeCompare(employeeLabel(b.emp), 'he');
-    });
-
+    const depts = [...state.employees].sort((a, b) => employeeLabel(a).localeCompare(employeeLabel(b), 'he'));
     deptInventoryList.innerHTML = '';
-
-    // Warehouse: terminals in the inventory that are not out in the field
-    const outSerials = new Set(state.meds.map((m) => m.name));
-    const inStock = state.inventory.filter((t) => !outSerials.has(t.serial));
-    deptInventoryList.append(buildDeptCard({
-      key: '__warehouse__',
-      title: 'מחסן',
-      count: inStock.length,
-      chip: { text: 'במחסן', cls: '' },
-      rows: inStock.map((t) => ({ main: t.serial, sub: '' })),
-      emptyText: 'אין מסופונים במחסן',
-    }));
-
     depts.forEach((d) => {
-      const meds = (byDept.get(d.key) || []).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
-      const overdue = meds.filter((m) => now - (m.createdAt || now) > overdueMs).length;
+      const own = state.inventory.filter((t) => t.home && t.home.id === d.id)
+        .sort((a, b) => a.serial.localeCompare(b.serial));
+      const borrowed = state.inventory.filter((t) => t.lent && t.holder && t.holder.id === d.id)
+        .sort((a, b) => a.serial.localeCompare(b.serial));
+      const rows = [
+        ...own.map((t) => ({
+          main: t.serial,
+          sub: t.lent
+            ? `הושאל ל${employeeLabel(t.holder)} · ${sinceText(t.serial)}${t.receiver ? ` · מקבל: ${t.receiver.name}` : ''}`
+            : 'בבית',
+          overdue: t.lent && isOverdue(t.serial),
+        })),
+        ...borrowed.map((t) => ({
+          main: t.serial,
+          sub: `שאול מ${employeeLabel(t.home)} · ${sinceText(t.serial)}${t.receiver ? ` · מקבל: ${t.receiver.name}` : ''}`,
+          overdue: isOverdue(t.serial),
+        })),
+      ];
+      const atHome = own.filter((t) => !t.lent).length;
+      const lentOut = own.length - atHome;
       deptInventoryList.append(buildDeptCard({
-        key: d.key,
-        title: employeeLabel(d.emp),
-        count: meds.length,
-        overdue,
-        chip: d.active ? { text: 'פעילה', cls: '' } : { text: 'לא פעילה', cls: ' inactive-chip' },
-        rows: meds.map((m) => {
-          const since = m.transferredAt || m.createdAt || now;
-          const parts = [`${m.transferredAt ? 'הועבר' : 'נלקח'} ${formatDateTime(since)}`];
-          if (m.receiver && m.receiver.name) {
-            parts.push(`מקבל: ${m.receiver.name}${m.receiver.phone ? ` · טל' ${m.receiver.phone}` : ''}`);
-          }
-          return { main: m.name, sub: parts.join(' · '), overdue: now - (m.createdAt || now) > overdueMs };
-        }),
-        emptyText: 'אין מסופונים במחלקה',
+        key: d.id,
+        title: employeeLabel(d),
+        count: own.length,
+        summaryText: `${atHome} בבית · ${lentOut} הושאלו · ${borrowed.length} שאולים`,
+        overdue: rows.filter((r) => r.overdue).length,
+        chip: d.active !== false ? { text: 'פעילה', cls: '' } : { text: 'לא פעילה', cls: ' inactive-chip' },
+        rows,
+        emptyText: 'אין מסופונים למחלקה',
       }));
     });
   }
 
-  function buildDeptCard({ key, title, count, overdue = 0, chip, rows, emptyText }) {
+  function buildDeptCard({ key, title, count, summaryText, overdue = 0, chip, rows, emptyText }) {
     const li = document.createElement('li');
     const details = document.createElement('details');
     details.className = 'dept-inv-card' + (count === 0 ? ' empty-dept' : '');
@@ -1041,7 +1042,7 @@
     name.textContent = title;
     const countEl = document.createElement('span');
     countEl.className = 'dept-inv-count';
-    countEl.textContent = count === 1 ? 'מסופון 1' : `${count} מסופונים`;
+    countEl.textContent = summaryText || (count === 1 ? 'מסופון 1' : `${count} מסופונים`);
     summary.append(name, countEl);
     if (overdue > 0) {
       const warn = document.createElement('span');
@@ -1112,12 +1113,12 @@
       const sub = document.createElement('span');
       sub.className = 'terminal-sub';
       const lastMoveAt = med.transferredAt || med.createdAt || Date.now();
-      const lastMoveAction = med.transferredAt ? 'הועבר' : 'נלקח';
+      const lastMoveAction = med.transferredAt ? 'הועבר' : 'הושאל';
       sub.textContent = `תנועה אחרונה: ${lastMoveAction} ${formatDateTime(lastMoveAt)}`;
 
       const emp = document.createElement('span');
       emp.className = 'terminal-sub terminal-emp';
-      emp.textContent = employeeLabel(med.employee);
+      emp.textContent = `אצל ${employeeLabel(med.employee)} · שייך ל${employeeLabel(med.home)}`;
 
       info.append(name, sub, emp);
       if (med.receiver && med.receiver.name) {
@@ -1136,7 +1137,7 @@
 
       const status = document.createElement('span');
       status.className = 'status-chip out';
-      status.textContent = 'בשטח';
+      status.textContent = 'הושאל';
 
       header.append(headerLeft, status);
 
@@ -1149,7 +1150,7 @@
       sigBtn.addEventListener('click', () => {
         openSignatureView(
           `חתימה – ${med.name}`,
-          `${employeeLabel(med.employee)} · נלקח ${formatDateTime(med.createdAt || Date.now())}`,
+          `${employeeLabel(med.employee)} · הושאל ${formatDateTime(med.createdAt || Date.now())}`,
           med.signatureFileId
         );
       });
@@ -1190,8 +1191,8 @@
 
       const who = document.createElement('span');
       who.className = 'history-time';
-      who.textContent = entry.action === 'הועבר' && entry.fromEmployee
-        ? `ממחלקת ${employeeLabel(entry.fromEmployee)} אל ${employeeLabel(entry.employee)}`
+      who.textContent = entry.fromEmployee && entry.toEmployee
+        ? `מ${employeeLabel(entry.fromEmployee)} אל ${employeeLabel(entry.toEmployee)}`
         : employeeLabel(entry.employee);
       if (entry.receiver && entry.receiver.name) {
         who.textContent += ` · מקבל: ${entry.receiver.name}${entry.receiver.phone ? ` · טל' ${entry.receiver.phone}` : ''}`;
