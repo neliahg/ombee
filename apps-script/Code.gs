@@ -60,6 +60,7 @@ function doPost(e) {
 function handle_(req) {
   const action = req.action;
   if (action === 'login') return login_(req);
+  if (action === 'loginDepartments') return loginDepartments_();
 
   const session = getSession_(req.token);
   if (!session) throw new Error('SESSION_EXPIRED');
@@ -141,13 +142,25 @@ function login_(req) {
     return createSession_({ role: 'manager', id: String(admin.admin_id), name: String(admin.full_name || admin.username) });
   }
 
+  const deptId = String(req.deptId || '').trim();
   const code = String(req.code || '').trim();
-  const dept = readTable_('Departments').find((d) => clean_(d.code) === code && code !== '');
+  const dept = readTable_('Departments').find((d) =>
+    (deptId && clean_(d.dept_id) === deptId) || (!deptId && code && clean_(d.code) === code));
   if (!dept || clean_(dept.password) === '' || clean_(dept.password) !== password) {
-    throw new Error('קוד מחלקה או סיסמה שגויים');
+    throw new Error('סיסמה שגויה');
   }
   if (!isActive_(dept.active)) throw new Error('המחלקה אינה פעילה במערכת – יש לפנות למנהל');
   return createSession_({ role: 'station', id: String(dept.dept_id), name: String(dept.name) });
+}
+
+/** Names for the login dropdown: active departments that have a password. No login needed. */
+function loginDepartments_() {
+  return {
+    departments: readTable_('Departments')
+      .filter((d) => isActive_(d.active) && clean_(d.password) !== '')
+      .map((d) => ({ id: clean_(d.dept_id), name: clean_(d.name) }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'he')),
+  };
 }
 
 function createSession_(info) {
@@ -374,8 +387,8 @@ function importDepartments_(rows, single) {
   rows.forEach((r) => {
     const name = String(r.name || '').trim();
     const code = String(r.code || '').trim();
-    if (!name && !code) return;
-    if ((code && codes.has(code)) || (name && names.has(name))) {
+    if (!name) return;
+    if ((code && codes.has(code)) || names.has(name)) {
       if (single) throw new Error(code && codes.has(code) ? 'קוד מחלקה ' + code + ' כבר קיים ברשימה' : 'המחלקה ' + name + ' כבר קיימת ברשימה');
       skipped++;
       return;
@@ -383,7 +396,7 @@ function importDepartments_(rows, single) {
     if (code) codes.add(code);
     if (name) names.add(name);
     appendRow_('Departments', {
-      dept_id: 'D' + ('00' + nextNum++).slice(-3), name: name || 'קוד ' + code, code: code,
+      dept_id: 'D' + ('00' + nextNum++).slice(-3), name: name, code: code,
       password: String(r.password || '').trim(), active: true, created_at: now,
     });
     added++;

@@ -835,6 +835,8 @@ main {
   padding: 0 16px;
 }
 
+.emp-add-form .emp-rf { flex: 1; min-width: 150px; margin-top: 0; }
+
 .rf-row input {
   flex: 1;
   min-width: 0;
@@ -1353,7 +1355,8 @@ main {
   font-size: 0.95rem;
 }
 
-#loginForm input {
+#loginForm input,
+#loginForm select {
   width: 100%;
   padding: 12px;
   margin-top: 6px;
@@ -1365,7 +1368,8 @@ main {
   color: var(--text);
 }
 
-#loginForm input:focus {
+#loginForm input:focus,
+#loginForm select:focus {
   outline: 2px solid var(--primary);
   outline-offset: -1px;
   border-color: var(--primary);

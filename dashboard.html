@@ -71,8 +71,9 @@
           </div>
 
           <label class="sign-field">מסופון
-            <span class="rf-row">
-              <input type="text" id="issueSerial" maxlength="10" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" dir="ltr" placeholder="RF692" />
+            <span class="rf-row" dir="ltr">
+              <span class="rf-tag" aria-hidden="true">RF</span>
+              <input type="text" id="issueSerial" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="692" aria-label="מספר מסופון (ספרות בלבד)" />
             </span>
           </label>
           <div class="scan-details sign-details">

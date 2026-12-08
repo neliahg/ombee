@@ -56,11 +56,11 @@
           <button type="button" id="roleEmployee" class="role-option selected" aria-pressed="true">מחלקה</button>
           <button type="button" id="roleManager" class="role-option" aria-pressed="false">מנהל</button>
         </div>
-        <label id="empCodeField">
-          קוד מחלקה
-          <span class="password-field">
-            <input type="text" id="loginEmpCode" inputmode="numeric" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="20" placeholder="לדוגמה: 12345" />
-          </span>
+        <label id="deptField">
+          מחלקה
+          <select id="loginDept">
+            <option value="">טוען מחלקות…</option>
+          </select>
         </label>
         <label id="usernameField" class="hidden">
           שם משתמש
@@ -94,7 +94,7 @@
     (() => {
       'use strict';
       const loginForm = document.getElementById('loginForm');
-      const empCode = document.getElementById('loginEmpCode');
+      const deptSelect = document.getElementById('loginDept');
       const username = document.getElementById('loginUsername');
       const password = document.getElementById('loginPassword');
       const loginError = document.getElementById('loginError');
@@ -103,7 +103,32 @@
       const roleEmployee = document.getElementById('roleEmployee');
       const roleManager = document.getElementById('roleManager');
       const usernameField = document.getElementById('usernameField');
-      const empCodeField = document.getElementById('empCodeField');
+      const deptField = document.getElementById('deptField');
+      const LAST_DEPT_KEY = 'tms.lastDept';
+
+      // This device usually belongs to one department – remember the last choice
+      async function loadDepartments() {
+        try {
+          const depts = await TMS_DB.loginDepartments();
+          deptSelect.innerHTML = '';
+          const ph = document.createElement('option');
+          ph.value = '';
+          ph.textContent = depts.length ? 'בחר מחלקה…' : 'אין מחלקות פעילות – פנה למנהל';
+          deptSelect.append(ph);
+          depts.forEach((d) => {
+            const o = document.createElement('option');
+            o.value = d.id;
+            o.textContent = d.name;
+            deptSelect.append(o);
+          });
+          let last = '';
+          try { last = localStorage.getItem(LAST_DEPT_KEY) || ''; } catch {}
+          if (depts.some((d) => d.id === last)) deptSelect.value = last;
+        } catch (err) {
+          deptSelect.innerHTML = '<option value="">לא ניתן לטעון מחלקות</option>';
+          showError(err.message);
+        }
+      }
       let role = 'station';
 
       function selectRole(newRole) {
@@ -113,7 +138,7 @@
         roleEmployee.setAttribute('aria-pressed', role === 'station');
         roleManager.setAttribute('aria-pressed', role === 'manager');
         usernameField.classList.toggle('hidden', role === 'station');
-        empCodeField.classList.toggle('hidden', role === 'manager');
+        deptField.classList.toggle('hidden', role === 'manager');
         loginError.classList.add('hidden');
       }
 
@@ -133,10 +158,10 @@
 
       loginForm.addEventListener('submit', async (e) => {
         e.preventDefault();
-        const code = empCode.value.trim();
+        const deptId = deptSelect.value;
         const user = username.value.trim();
         const pass = password.value.trim();
-        if (!pass || (role === 'manager' ? !user : !code)) {
+        if (!pass || (role === 'manager' ? !user : !deptId)) {
           showError('יש למלא את כל השדות');
           return;
         }
@@ -147,7 +172,8 @@
         try {
           await TMS_DB.login(role === 'manager'
             ? { role, username: user, password: pass }
-            : { role, code, password: pass });
+            : { role, deptId, password: pass });
+          if (role !== 'manager') { try { localStorage.setItem(LAST_DEPT_KEY, deptId); } catch {} }
           location.replace(role === 'manager' ? 'admin.html' : 'dashboard.html');
         } catch (err) {
           showError(err.message);
@@ -155,6 +181,7 @@
           loginBtn.textContent = label;
         }
       });
+      loadDepartments();
     })();
   </script>
 </body>

@@ -118,7 +118,10 @@
       <p class="hint import-hint">קובץ Excel (xlsx) או CSV — עמודה ראשונה: מספר מסופון (למשל RF692).</p>
 
       <form id="addTerminalForm" class="emp-add-form">
-        <input type="text" id="newTerminalSerial" placeholder="מספר מסופון, למשל RF692" maxlength="10" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" dir="ltr" />
+        <span class="rf-row emp-rf" dir="ltr">
+          <span class="rf-tag" aria-hidden="true">RF</span>
+          <input type="text" id="newTerminalSerial" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="692" aria-label="מספר מסופון (ספרות בלבד)" />
+        </span>
         <button type="submit" class="primary-btn emp-add-btn">הוסף מסופון</button>
       </form>
       <p id="importStatus" class="import-status hidden"></p>
@@ -197,11 +200,11 @@
         ייבוא מחלקות מאקסל
       </button>
       <input type="file" id="importEmpFileInput" accept=".xlsx,.xls,.csv,.txt" class="hidden" />
-      <p class="hint import-hint">קובץ Excel (xlsx) או CSV — עמודה ראשונה: שם המחלקה, עמודה שנייה: קוד מחלקה, עמודה שלישית: סיסמה.</p>
+      <p class="hint import-hint">קובץ Excel (xlsx) או CSV — עמודה ראשונה: שם המחלקה, עמודה שנייה: קוד (לא חובה), עמודה שלישית: סיסמה.</p>
 
       <form id="addEmployeeForm" class="emp-add-form">
         <input type="text" id="newEmpName" placeholder="שם המחלקה" maxlength="40" />
-        <input type="text" id="newEmpCode" placeholder="קוד מחלקה" inputmode="numeric" maxlength="20" />
+        <input type="text" id="newEmpCode" placeholder="קוד (לא חובה)" inputmode="numeric" maxlength="20" />
         <input type="text" id="newEmpPassword" placeholder="סיסמת התחברות" maxlength="40" autocomplete="off" />
         <button type="submit" class="primary-btn emp-add-btn">הוסף</button>
       </form>

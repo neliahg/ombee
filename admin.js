@@ -214,8 +214,8 @@
     const name = newEmpName.value.trim();
     const code = newEmpCode.value.trim();
     const password = newEmpPassword.value.trim();
-    if (!name || !code || !password) {
-      showEmpStatus('יש להזין שם, קוד וסיסמה למחלקה', true);
+    if (!name || !password) {
+      showEmpStatus('יש להזין שם וסיסמה למחלקה', true);
       return;
     }
     const r = await mutate(() => db.addDepartment({ name, code, password }), showEmpStatus, `המחלקה ${name} נוספה לרשימה`);
@@ -854,11 +854,16 @@
   const addTerminalForm = $('#addTerminalForm');
   const newTerminalSerial = $('#newTerminalSerial');
 
+  newTerminalSerial.addEventListener('input', () => {
+    const digits = newTerminalSerial.value.replace(/^\s*rf/i, '').replace(/\D/g, '').slice(0, 3);
+    if (digits !== newTerminalSerial.value) newTerminalSerial.value = digits;
+  });
+
   addTerminalForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     const serial = db.normalizeSerial(newTerminalSerial.value);
     if (!db.isValidSerial(serial)) {
-      showImportStatus('מספר מסופון צריך להיות RF ואחריו 3 ספרות, למשל RF692', true);
+      showImportStatus('יש להקליד 3 ספרות של מספר המסופון, למשל 692', true);
       newTerminalSerial.focus();
       return;
     }

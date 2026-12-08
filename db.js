@@ -129,6 +129,7 @@
     clearSession,
     login,
     logout,
+    loginDepartments: async () => (await call('loginDepartments')).departments,
     load: async () => toViewState(await call('load')),
     issue: (p) => call('issue', p),
     transfer: (p) => call('transfer', p),

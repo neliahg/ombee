@@ -239,7 +239,7 @@
     if (!db.isValidSerial(serial)) {
       setStatus('—');
       if (scanMode === 'transfer') signFromDept.textContent = '—';
-      return { ok: false, serial, error: 'מספר מסופון צריך להיות RF ואחריו 3 ספרות, למשל RF692' };
+      return { ok: false, serial, error: 'יש להקליד 3 ספרות של מספר המסופון, למשל 692' };
     }
     const out = state.meds.find((m) => m.name === serial);
     const item = state.inventory.find((t) => t.serial === serial);
@@ -290,7 +290,7 @@
     signFromDeptRow.classList.toggle('hidden', !isTransfer);
     signFromDept.textContent = '—';
     signToDeptRow.classList.toggle('hidden', !isReturn);
-    issueSerial.value = isReturn ? med.name : '';
+    issueSerial.value = isReturn ? med.name.replace(/^RF/, '') : '';
     issueSerial.readOnly = isReturn;
     signStatus.textContent = isReturn ? `בשטח · ${departmentLabel(med.employee)}` : '—';
     receiverFields.classList.toggle('hidden', isReturn);
@@ -317,6 +317,9 @@
   recvPhone.addEventListener('input', updateConfirmState);
   recvDept.addEventListener('change', updateConfirmState);
   issueSerial.addEventListener('input', () => {
+    // RF is shown in front of the field – keep only the digits (also when "RF692" is pasted)
+    const digits = issueSerial.value.replace(/^\s*rf/i, '').replace(/\D/g, '').slice(0, 3);
+    if (digits !== issueSerial.value) issueSerial.value = digits;
     hideIssueError();
     updateConfirmState();
   });
