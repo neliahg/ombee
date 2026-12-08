@@ -98,6 +98,24 @@ function setup() {
   DriveApp.getFolderById(SIGNATURES_FOLDER_ID).getName();
 }
 
+/**
+ * Run from the editor to see why a manager login fails. Passwords are not printed.
+ * Change the username below, then Run → debugLogin and open the Execution log.
+ */
+function debugLogin() {
+  const username = 'neliahg';
+  const ss = SpreadsheetApp.getActive();
+  Logger.log('Sheet: "%s" (%s)', ss.getName(), ss.getId());
+  const rows = readTable_('Admins');
+  Logger.log('Admins rows: %s', rows.length);
+  rows.forEach((a) => {
+    const pw = a.password;
+    Logger.log('row %s: username=%s matches=%s active=%s (%s, counts as active: %s) password: type=%s length=%s',
+      a._row, JSON.stringify(String(a.username)), clean_(a.username).toLowerCase() === username.toLowerCase(),
+      JSON.stringify(a.active), typeof a.active, isActive_(a.active), typeof pw, clean_(pw).length);
+  });
+}
+
 // ---------- Auth ----------
 
 function login_(req) {
@@ -106,16 +124,16 @@ function login_(req) {
   cleanupSessions_();
 
   if (req.role === 'manager') {
-    const username = String(req.username || '').trim();
+    const username = String(req.username || '').trim().toLowerCase();
     const admin = readTable_('Admins').find((a) =>
-      String(a.username).trim() === username && isActive_(a.active));
-    if (!admin || String(admin.password) !== password) throw new Error('פרטי ההתחברות של המנהל שגויים');
+      clean_(a.username).toLowerCase() === username && isActive_(a.active));
+    if (!admin || clean_(admin.password) !== password) throw new Error('פרטי ההתחברות של המנהל שגויים');
     return createSession_({ role: 'manager', id: String(admin.admin_id), name: String(admin.full_name || admin.username) });
   }
 
   const code = String(req.code || '').trim();
-  const dept = readTable_('Departments').find((d) => String(d.code).trim() === code && code !== '');
-  if (!dept || String(dept.password) === '' || String(dept.password) !== password) {
+  const dept = readTable_('Departments').find((d) => clean_(d.code) === code && code !== '');
+  if (!dept || clean_(dept.password) === '' || clean_(dept.password) !== password) {
     throw new Error('קוד מחלקה או סיסמה שגויים');
   }
   if (!isActive_(dept.active)) throw new Error('המחלקה אינה פעילה במערכת – יש לפנות למנהל');
@@ -488,7 +506,12 @@ function withLock_(fn) {
 }
 
 function isActive_(v) {
-  return v === true || String(v).toUpperCase() === 'TRUE';
+  return v === true || ['TRUE', 'YES', '1', 'כן'].indexOf(clean_(v).toUpperCase()) >= 0;
+}
+
+// Sheet cell as text, without stray spaces or invisible characters (e.g. pasted RTL marks)
+function clean_(v) {
+  return String(v === null || v === undefined ? '' : v).replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, '').trim();
 }
 
 function ts_(v) {
