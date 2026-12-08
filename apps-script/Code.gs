@@ -12,6 +12,9 @@
  * Every response is JSON: { ok: true, ...data } or { ok: false, error: "..." }.
  */
 
+// Bump on every change; shown when the /exec URL is opened, to confirm which code is deployed
+const VERSION = '2026-12-08.1';
+
 const SIGNATURES_FOLDER_ID = '1XpfwmPgqcfAEOBLOKYRDo06whQmVOTej';
 const SESSION_DAYS = 30;
 
@@ -40,7 +43,7 @@ function normalizeSerial_(v) {
 // ---------- Entry points ----------
 
 function doGet() {
-  return json_({ ok: true, app: 'TMS', time: new Date().toISOString() });
+  return json_({ ok: true, app: 'TMS', version: VERSION, time: new Date().toISOString() });
 }
 
 function doPost(e) {
