@@ -16,7 +16,7 @@
     // Employee side: not logged in → login; manager → admin side.
     try {
       const s = JSON.parse(localStorage.getItem('tms.session.v1'));
-      if (!s) location.replace('login.html');
+      if (!s || !s.token) location.replace('login.html');
       else if (s.role === 'manager') location.replace('admin.html');
     } catch {
       location.replace('login.html');
@@ -57,7 +57,7 @@
 
   <main>
     <section id="tab-meds" class="tab-panel active">
-      <!-- Issue / return / transfer form — always on screen, like the whiteboard -->
+      <!-- Issue / return / transfer form — always on screen -->
       <div id="signScreen" class="sign-screen inline">
         <header class="sign-header">
           <h2 id="signTitle">ניפוק מסופון</h2>
@@ -72,8 +72,7 @@
 
           <label class="sign-field">מסופון
             <span class="rf-row">
-              <span class="rf-tag" aria-hidden="true">RF</span>
-              <input type="text" id="issueSerial" maxlength="30" autocomplete="off" placeholder="הקלד או סרוק מספר סידורי" />
+              <input type="text" id="issueSerial" maxlength="30" autocomplete="off" placeholder="הקלד מספר סידורי" />
             </span>
           </label>
           <div class="scan-details sign-details">
@@ -147,46 +146,6 @@
     </button>
   </nav>
 
-  <!-- Add/Edit medication modal -->
-  <div id="medModal" class="modal hidden">
-    <div class="modal-content">
-      <button type="button" class="modal-close" data-close="medModal" aria-label="סגור">×</button>
-      <h2 id="modalTitle">הוסף כדור</h2>
-      <form id="medForm">
-        <label>
-          שם הכדור
-          <input type="text" id="medName" required maxlength="60" />
-        </label>
-
-        <label>צורת הכדור</label>
-        <div id="shapePicker" class="shape-picker" role="radiogroup"></div>
-
-        <label>צבע</label>
-        <div id="colorPicker" class="color-picker" role="radiogroup"></div>
-
-        <label>
-          ימים בשבוע
-          <span class="hint">בחר ימים שבהם לקחת את הכדור</span>
-        </label>
-        <div id="daysPicker" class="days-picker" role="group"></div>
-
-        <label>
-          שעות לקיחה
-          <span class="hint">לחץ על + כדי להוסיף שעה</span>
-        </label>
-        <div id="timesContainer" class="times-container"></div>
-        <button type="button" id="addTimeBtn" class="secondary-btn">+ הוסף שעה</button>
-
-        <div class="modal-actions">
-          <button type="button" id="cancelBtn" class="ghost-btn">ביטול</button>
-          <button type="submit" id="saveBtn" class="primary-btn" disabled>שמור</button>
-        </div>
-      </form>
-    </div>
-  </div>
-
-
-
   <!-- Confirm dialog -->
   <div id="confirmModal" class="modal hidden">
     <div class="modal-content small">
@@ -203,26 +162,8 @@
   <div id="settingsModal" class="modal hidden">
     <div class="modal-content">
       <button type="button" class="modal-close" data-close="settingsModal" aria-label="סגור">×</button>
-      <h2>הגדרות תזכורות</h2>
-
-      <label class="toggle-row">
-        <span>הפעל תזכורות וצלילים</span>
-        <input type="checkbox" id="remindersToggle" />
-      </label>
-
-      <p id="permissionStatus" class="hint"></p>
-
-      <button type="button" id="testSoundBtn" class="secondary-btn">השמע צליל לדוגמה</button>
-
-      <details class="info-box">
-        <summary>איך זה עובד?</summary>
-        <ul class="info-list">
-          <li>תזכורות וצלילים פועלים כשהאפליקציה פתוחה בדפדפן או הותקנה למסך הבית.</li>
-          <li>בגלקסי: התראות עובדות גם כשהדפדפן ברקע.</li>
-          <li>באייפון: יש להוסיף "למסך הבית" כדי לקבל התראות (דרוש iOS 16.4 ומעלה).</li>
-          <li>תזכורות גם כשהטלפון נעול לחלוטין דורשות אפליקציה רגילה מחנות האפליקציות.</li>
-        </ul>
-      </details>
+      <h2>הגדרות</h2>
+      <p id="settingsUser" class="hint"></p>
 
       <div class="install-section">
         <h3>התקנה למסך הבית</h3>
@@ -236,50 +177,7 @@
     </div>
   </div>
 
-  <!-- Reminder alert modal -->
-  <div id="reminderModal" class="modal hidden reminder-modal">
-    <div class="modal-content">
-      <button type="button" class="modal-close" data-close="reminderModal" aria-label="סגור">×</button>
-      <div class="reminder-icon">⏰</div>
-      <h2>הגיע הזמן לקחת:</h2>
-      <div id="reminderPillIcon" class="reminder-pill-icon"></div>
-      <p id="reminderMedName" class="reminder-med-name"></p>
-      <p id="reminderTime" class="reminder-time"></p>
-      <div class="modal-actions reminder-actions">
-        <button type="button" id="reminderTook" class="primary-btn">לקחתי</button>
-        <button type="button" id="reminderSnooze" class="secondary-btn">דחה ב-10 דקות</button>
-        <button type="button" id="reminderDismiss" class="ghost-btn">סגור</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Time picker modal (smartphone-style wheels) -->
-  <div id="timePickerModal" class="modal hidden">
-    <div class="modal-content time-picker-content">
-      <button type="button" class="modal-close" data-close="timePickerModal" aria-label="סגור">×</button>
-      <h2>בחר שעה</h2>
-      <div class="time-picker">
-        <div class="wheel-highlight" aria-hidden="true"></div>
-        <div class="wheel" id="hourWheel" role="listbox" aria-label="שעה"></div>
-        <div class="wheel-separator">:</div>
-        <div class="wheel" id="minuteWheel" role="listbox" aria-label="דקה"></div>
-      </div>
-      <div class="modal-actions">
-        <button type="button" id="timePickerCancel" class="ghost-btn">ביטול</button>
-        <button type="button" id="timePickerOk" class="primary-btn">אישור</button>
-      </div>
-    </div>
-  </div>
-
-  <script>
-    // Logout: clear the session and return to the login page.
-    function tmsLogout() {
-      try { localStorage.removeItem('tms.session.v1'); } catch {}
-      location.replace('login.html');
-    }
-    document.getElementById('logoutBtn').addEventListener('click', tmsLogout);
-    document.getElementById('headerLogoutBtn').addEventListener('click', tmsLogout);
-  </script>
+  <script src="db.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

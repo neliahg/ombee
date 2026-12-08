@@ -1,8 +1,9 @@
 (() => {
   'use strict';
 
-  const STORAGE_KEY = 'terminalManagementSystem.v1';
-  const SESSION_KEY = 'tms.session.v1';
+  const db = window.TMS_DB;
+  let current = { meds: [], history: [], inventory: [], employees: [] };
+  let admins = [];
 
   const $ = (sel) => document.querySelector(sel);
   const terminalsList = $('#terminalsList');
@@ -65,25 +66,33 @@
   const sigViewEmpty = $('#sigViewEmpty');
   const sigViewClose = $('#sigViewClose');
 
+  // Latest data from the sheet; every change goes to the server and then reloads
   function loadState() {
-    let data = {};
+    return current;
+  }
+
+  async function reload() {
     try {
-      data = JSON.parse(localStorage.getItem(STORAGE_KEY)) || {};
-    } catch {}
-    if (!Array.isArray(data.meds)) data.meds = [];
-    if (!Array.isArray(data.history)) data.history = [];
-    if (!Array.isArray(data.inventory)) data.inventory = [];
-    if (!Array.isArray(data.employees)) data.employees = [];
-    if (!Array.isArray(data.removedEmployees)) data.removedEmployees = [];
-    return data;
+      [current, admins] = await Promise.all([db.load(), db.listAdmins()]);
+    } catch (err) {
+      showImportStatus(err.message, true);
+      return;
+    }
+    render();
   }
 
-  function saveState(data) {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-  }
-
-  function uid() {
-    return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  // Runs a server change, shows its message, then reloads everything
+  async function mutate(fn, statusFn, okText) {
+    try {
+      const r = await fn();
+      if (statusFn && okText) statusFn(typeof okText === 'function' ? okText(r) : okText, false);
+      await reload();
+      return r;
+    } catch (err) {
+      if (statusFn) statusFn(err.message, true);
+      else alert(err.message);
+      return null;
+    }
   }
 
   function buildTerminalIconSVG() {
@@ -127,19 +136,24 @@
     return employeeName(emp);
   }
 
-  function openSignatureView(title, meta, signature) {
+  async function openSignatureView(title, meta, fileId) {
     sigViewTitle.textContent = title;
     sigViewMeta.textContent = meta;
-    if (signature) {
-      sigViewImage.src = signature;
+    sigViewImage.removeAttribute('src');
+    sigViewImage.classList.add('hidden');
+    sigViewEmpty.textContent = fileId ? 'טוען חתימה…' : 'לא נשמרה חתימה לפעולה זו.';
+    sigViewEmpty.classList.remove('hidden');
+    signatureModal.classList.remove('hidden');
+    if (!fileId) return;
+    try {
+      const dataUrl = await db.getSignature(fileId);
+      if (!dataUrl) throw new Error('לא נשמרה חתימה לפעולה זו.');
+      sigViewImage.src = dataUrl;
       sigViewImage.classList.remove('hidden');
       sigViewEmpty.classList.add('hidden');
-    } else {
-      sigViewImage.removeAttribute('src');
-      sigViewImage.classList.add('hidden');
-      sigViewEmpty.classList.remove('hidden');
+    } catch (err) {
+      sigViewEmpty.textContent = err.message;
     }
-    signatureModal.classList.remove('hidden');
   }
 
   function closeSignatureView() {
@@ -148,7 +162,6 @@
 
   function render() {
     const state = loadState();
-    syncEmployeesFromActivity(state);
     refreshEmployeeNames(state);
     renderAllTerminals(state);
     renderDeptInventory(state);
@@ -158,6 +171,7 @@
     renderInventory(state);
     renderReports(state);
     renderEmployees(state);
+    renderAdmins();
   }
 
   // ---------- Employees ----------
@@ -169,38 +183,8 @@
   const addEmployeeForm = $('#addEmployeeForm');
   const newEmpName = $('#newEmpName');
   const newEmpCode = $('#newEmpCode');
+  const newEmpPassword = $('#newEmpPassword');
   const empStatus = $('#empStatus');
-
-  // Employees who took/returned terminals are added to the list automatically,
-  // except those a manager deleted (removedEmployees) — they stay out until re-added manually
-  function syncEmployeesFromActivity(state) {
-    const known = new Set(state.employees.map((e) => `${e.code}|${e.name}`));
-    const removedCodes = new Set(state.removedEmployees.map((r) => r.code).filter(Boolean));
-    const removedKeys = new Set(state.removedEmployees.map((r) => `${r.code}|${r.name}`));
-    let changed = false;
-    const seen = [];
-    state.meds.forEach((m) => m.employee && seen.push(m.employee));
-    state.history.forEach((h) => h.employee && seen.push(h.employee));
-    seen.forEach((emp) => {
-      const code = (emp.code || '').trim();
-      const name = (emp.name || '').trim();
-      if (!code && !name) return;
-      if ((code && removedCodes.has(code)) || removedKeys.has(`${code}|${name}`)) return;
-      const byCode = code && state.employees.some((e) => e.code === code);
-      if (byCode || known.has(`${code}|${name}`)) return;
-      known.add(`${code}|${name}`);
-      state.employees.push({ id: uid(), code, name, active: true, addedAt: Date.now() });
-      changed = true;
-    });
-    if (changed) saveState(state);
-  }
-
-  // A manually re-added employee should no longer be blocked by an old deletion
-  function clearRemovalMark(data, code, name) {
-    data.removedEmployees = data.removedEmployees.filter(
-      (r) => !(code && r.code === code) && `${r.code}|${r.name}` !== `${code}|${name}`
-    );
-  }
 
   function buildTrashIconSVG() {
     return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -225,25 +209,17 @@
     empStatus.classList.toggle('error', !!isError);
   }
 
-  addEmployeeForm.addEventListener('submit', (e) => {
+  addEmployeeForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     const name = newEmpName.value.trim();
     const code = newEmpCode.value.trim();
-    if (!name && !code) {
-      showEmpStatus('יש להזין שם או קוד מחלקה', true);
+    const password = newEmpPassword.value.trim();
+    if (!name || !code || !password) {
+      showEmpStatus('יש להזין שם, קוד וסיסמה למחלקה', true);
       return;
     }
-    const data = loadState();
-    if (code && data.employees.some((emp) => emp.code === code)) {
-      showEmpStatus(`קוד מחלקה ${code} כבר קיים ברשימה`, true);
-      return;
-    }
-    clearRemovalMark(data, code, name);
-    data.employees.push({ id: uid(), code, name, active: true, addedAt: Date.now() });
-    saveState(data);
-    addEmployeeForm.reset();
-    showEmpStatus(`המחלקה ${name || code} נוספה לרשימה`, false);
-    render();
+    const r = await mutate(() => db.addDepartment({ name, code, password }), showEmpStatus, `המחלקה ${name} נוספה לרשימה`);
+    if (r) addEmployeeForm.reset();
   });
 
   function renderEmployees(state) {
@@ -286,13 +262,8 @@
       toggle.checked = emp.active !== false;
       toggle.setAttribute('aria-label', `מחלקה ${emp.active === false ? 'לא פעילה' : 'פעילה'}`);
       toggle.addEventListener('change', () => {
-        const data = loadState();
-        const rec = data.employees.find((x) => x.id === emp.id);
-        if (rec) {
-          rec.active = toggle.checked;
-          saveState(data);
-        }
-        render();
+        toggle.disabled = true;
+        mutate(() => db.setDepartmentActive(emp.id, toggle.checked), showEmpStatus);
       });
 
       const statusLabel = document.createElement('span');
@@ -310,19 +281,141 @@
       del.addEventListener('click', () => {
         const label = emp.name || `קוד ${emp.code}`;
         confirmAction(`להסיר את ${label} מרשימת המחלקות?`, () => {
-          const data = loadState();
-          data.employees = data.employees.filter((x) => x.id !== emp.id);
-          data.removedEmployees.push({ code: emp.code || '', name: emp.name || '' });
-          saveState(data);
-          render();
+          mutate(() => db.removeDepartment(emp.id), showEmpStatus, `${label} הוסרה מהרשימה`);
         }, 'הסר', label);
       });
-      delTd.append(del);
+      const pwBtn = document.createElement('button');
+      pwBtn.type = 'button';
+      pwBtn.className = 'icon-btn';
+      pwBtn.textContent = 'סיסמה';
+      pwBtn.addEventListener('click', () => {
+        const label = emp.name || `קוד ${emp.code}`;
+        openPasswordDialog(`סיסמה חדשה – ${label}`, async (pw) => {
+          await db.setDepartmentPassword(emp.id, pw);
+          showEmpStatus(`הסיסמה של ${label} עודכנה`, false);
+        });
+      });
+      delTd.append(pwBtn, del);
 
       tr.append(nameTd, codeTd, holdsTd, statusTd, delTd);
       employeesTbody.append(tr);
     });
   }
+
+  // ---------- Managers ----------
+  const adminsTbody = $('#adminsTbody');
+  const addAdminForm = $('#addAdminForm');
+  const adminStatus = $('#adminStatus');
+
+  function showAdminStatus(text, isError) {
+    adminStatus.textContent = text;
+    adminStatus.classList.remove('hidden');
+    adminStatus.classList.toggle('error', !!isError);
+  }
+
+  addAdminForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fullName = $('#newAdminName').value.trim();
+    const username = $('#newAdminUser').value.trim();
+    const password = $('#newAdminPassword').value.trim();
+    if (!username || !password) {
+      showAdminStatus('יש להזין שם משתמש וסיסמה', true);
+      return;
+    }
+    const r = await mutate(() => db.addAdmin({ fullName, username, password }), showAdminStatus,
+      `המנהל ${fullName || username} נוסף – אפשר להתחבר עם שם המשתמש ${username}`);
+    if (r) addAdminForm.reset();
+  });
+
+  function renderAdmins() {
+    adminsTbody.innerHTML = '';
+    const me = (db.getSession() || {}).id;
+    [...admins].sort((a, b) => a.fullName.localeCompare(b.fullName, 'he')).forEach((a) => {
+      const tr = document.createElement('tr');
+      if (!a.active) tr.className = 'inactive';
+
+      const nameTd = document.createElement('td');
+      nameTd.className = 'cell-name';
+      nameTd.textContent = a.fullName + (a.id === me ? ' (את/ה)' : '');
+
+      const userTd = document.createElement('td');
+      userTd.className = 'cell-num';
+      userTd.textContent = a.username;
+
+      const statusTd = document.createElement('td');
+      statusTd.className = 'cell-status';
+      const toggle = document.createElement('input');
+      toggle.type = 'checkbox';
+      toggle.className = 'switch';
+      toggle.checked = a.active;
+      toggle.disabled = a.id === me;
+      toggle.setAttribute('aria-label', `מנהל ${a.active ? 'פעיל' : 'לא פעיל'}`);
+      toggle.addEventListener('change', () => {
+        toggle.disabled = true;
+        mutate(() => db.setAdminActive(a.id, toggle.checked), showAdminStatus);
+      });
+      const chip = document.createElement('span');
+      chip.className = 'status-chip' + (a.active ? '' : ' inactive-chip');
+      chip.textContent = a.active ? 'פעיל' : 'לא פעיל';
+      statusTd.append(toggle, chip);
+
+      const actTd = document.createElement('td');
+      actTd.className = 'cell-actions';
+      const pwBtn = document.createElement('button');
+      pwBtn.type = 'button';
+      pwBtn.className = 'icon-btn';
+      pwBtn.textContent = 'סיסמה';
+      pwBtn.addEventListener('click', () => {
+        openPasswordDialog(`סיסמה חדשה – ${a.fullName}`, async (pw) => {
+          await db.setAdminPassword(a.id, pw);
+          showAdminStatus(`הסיסמה של ${a.fullName} עודכנה`, false);
+        });
+      });
+      actTd.append(pwBtn);
+
+      tr.append(nameTd, userTd, statusTd, actTd);
+      adminsTbody.append(tr);
+    });
+  }
+
+  // ---------- Set-password dialog ----------
+  const passwordModal = $('#passwordModal');
+  const pwInput = $('#pwInput');
+  const pwError = $('#pwError');
+  const pwSave = $('#pwSave');
+  let pwOnSave = null;
+
+  function openPasswordDialog(title, onSave) {
+    $('#pwTitle').textContent = title;
+    pwInput.value = '';
+    pwError.classList.add('hidden');
+    pwSave.disabled = false;
+    pwOnSave = onSave;
+    passwordModal.classList.remove('hidden');
+    setTimeout(() => pwInput.focus(), 50);
+  }
+
+  function closePasswordDialog() {
+    passwordModal.classList.add('hidden');
+    pwOnSave = null;
+  }
+
+  $('#pwForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const pw = pwInput.value.trim();
+    if (!pw) return;
+    pwSave.disabled = true;
+    try {
+      await pwOnSave(pw);
+      closePasswordDialog();
+    } catch (err) {
+      pwError.textContent = err.message;
+      pwError.classList.remove('hidden');
+      pwSave.disabled = false;
+    }
+  });
+  $('#pwCancel').addEventListener('click', closePasswordDialog);
+  passwordModal.addEventListener('click', (e) => { if (e.target === passwordModal) closePasswordDialog(); });
 
   // ---------- Employees import from Excel ----------
   function isEmpHeaderRow(row) {
@@ -331,28 +424,15 @@
   }
 
   function importEmployeeRows(rows) {
-    const data = loadState();
-    const existingCodes = new Set(data.employees.map((e) => e.code).filter(Boolean));
-    const existingNames = new Set(data.employees.map((e) => `${e.code}|${e.name}`));
-    let added = 0;
-    let skipped = 0;
-    rows.forEach((row, idx) => {
-      const name = (row[0] || '').toString().trim();
-      const code = (row[1] || '').toString().trim();
-      if (!name && !code) return;
-      if (idx === 0 && isEmpHeaderRow(row)) return;
-      if ((code && existingCodes.has(code)) || existingNames.has(`${code}|${name}`)) {
-        skipped++;
-        return;
-      }
-      if (code) existingCodes.add(code);
-      existingNames.add(`${code}|${name}`);
-      clearRemovalMark(data, code, name);
-      data.employees.push({ id: uid(), code, name, active: true, addedAt: Date.now() });
-      added++;
-    });
-    saveState(data);
-    return { added, skipped };
+    const list = rows
+      .filter((row, idx) => !(idx === 0 && isEmpHeaderRow(row)))
+      .map((row) => ({
+        name: (row[0] || '').toString().trim(),
+        code: (row[1] || '').toString().trim(),
+        password: (row[2] || '').toString().trim(),
+      }))
+      .filter((r) => r.name || r.code);
+    return db.importDepartments(list);
   }
 
   importEmpBtn.addEventListener('click', () => importEmpFileInput.click());
@@ -364,11 +444,11 @@
     showEmpStatus('קורא את הקובץ...', false);
     try {
       const rows = await parseImportFile(file);
-      const { added, skipped } = importEmployeeRows(rows);
+      const { added, skipped } = await importEmployeeRows(rows);
       let msg = added > 0 ? `נוספו ${added} מחלקות לרשימה` : 'לא נוספו מחלקות חדשות';
       if (skipped > 0) msg += ` · ${skipped} דולגו (מחלקה שכבר קיימת)`;
       showEmpStatus(msg, added === 0);
-      render();
+      await reload();
     } catch (err) {
       showEmpStatus('שגיאה בקריאת הקובץ: ' + (err && err.message ? err.message : 'קובץ לא נתמך'), true);
     }
@@ -395,7 +475,7 @@
   repViewToggle.querySelectorAll('.report-view-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       reportView = btn.dataset.view;
-      renderReports(loadState());
+      renderReports(current);
     });
   });
 
@@ -404,7 +484,7 @@
       document.querySelectorAll('.report-range').forEach((b) => b.classList.remove('selected'));
       btn.classList.add('selected');
       reportDays = Number(btn.dataset.days);
-      renderReports(loadState());
+      renderReports(current);
     });
   });
 
@@ -716,10 +796,7 @@
       del.innerHTML = buildTrashIconSVG();
       del.addEventListener('click', () => {
         confirmAction(`להסיר את מסופון ${item.serial} מהמלאי?`, () => {
-          const data = loadState();
-          data.inventory = data.inventory.filter((t) => t.id !== item.id);
-          saveState(data);
-          render();
+          mutate(() => db.removeDevice(item.serial), showImportStatus, `מסופון ${item.serial} הוסר מהמלאי`);
         }, 'הסר');
       });
 
@@ -764,25 +841,11 @@
   }
 
   function importRows(rows) {
-    const data = loadState();
-    const existing = new Set(data.inventory.map((t) => t.serial));
-    let added = 0;
-    let skipped = 0;
-    rows.forEach((row, idx) => {
-      const serial = (row[0] || '').toString().trim();
-      const model = (row[1] || '').toString().trim();
-      if (!serial) return;
-      if (idx === 0 && isHeaderRow(row)) return;
-      if (existing.has(serial)) {
-        skipped++;
-        return;
-      }
-      existing.add(serial);
-      data.inventory.push({ id: uid(), serial, model, addedAt: Date.now() });
-      added++;
-    });
-    saveState(data);
-    return { added, skipped };
+    const list = rows
+      .filter((row, idx) => !(idx === 0 && isHeaderRow(row)))
+      .map((row) => ({ serial: (row[0] || '').toString().trim(), model: (row[1] || '').toString().trim() }))
+      .filter((r) => r.serial);
+    return db.importDevices(list);
   }
 
   function showImportStatus(text, isError) {
@@ -796,7 +859,7 @@
   const newTerminalSerial = $('#newTerminalSerial');
   const newTerminalModel = $('#newTerminalModel');
 
-  addTerminalForm.addEventListener('submit', (e) => {
+  addTerminalForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     const serial = newTerminalSerial.value.trim();
     const model = newTerminalModel.value.trim();
@@ -805,17 +868,9 @@
       newTerminalSerial.focus();
       return;
     }
-    const data = loadState();
-    if (data.inventory.some((t) => t.serial === serial)) {
-      showImportStatus(`מסופון ${serial} כבר קיים במלאי`, true);
-      return;
-    }
-    data.inventory.push({ id: uid(), serial, model, addedAt: Date.now() });
-    saveState(data);
-    addTerminalForm.reset();
-    showImportStatus(`מסופון ${serial} נוסף למלאי`, false);
+    const r = await mutate(() => db.addDevice(serial, model), showImportStatus, `מסופון ${serial} נוסף למלאי`);
+    if (r) addTerminalForm.reset();
     newTerminalSerial.focus();
-    render();
   });
 
   importBtn.addEventListener('click', () => importFileInput.click());
@@ -827,11 +882,11 @@
     showImportStatus('קורא את הקובץ...', false);
     try {
       const rows = await parseImportFile(file);
-      const { added, skipped } = importRows(rows);
+      const { added, skipped } = await importRows(rows);
       let msg = added > 0 ? `נוספו ${added} מסופונים למלאי` : 'לא נוספו מסופונים חדשים';
       if (skipped > 0) msg += ` · ${skipped} דולגו (מספר סידורי שכבר קיים)`;
       showImportStatus(msg, added === 0);
-      render();
+      await reload();
     } catch (err) {
       showImportStatus('שגיאה בקריאת הקובץ: ' + (err && err.message ? err.message : 'קובץ לא נתמך'), true);
     }
@@ -843,7 +898,7 @@
   const emptyAllTerminals = $('#emptyAllTerminals');
   const terminalSearch = $('#terminalSearch');
 
-  terminalSearch.addEventListener('input', () => renderAllTerminals(loadState()));
+  terminalSearch.addEventListener('input', () => renderAllTerminals(current));
 
   function renderAllTerminals(state) {
     // Every serial the system knows: warehouse inventory, terminals out
@@ -1095,7 +1150,7 @@
         openSignatureView(
           `חתימה – ${med.name}`,
           `${employeeLabel(med.employee)} · נלקח ${formatDateTime(med.createdAt || Date.now())}`,
-          med.signature
+          med.signatureFileId
         );
       });
 
@@ -1156,7 +1211,7 @@
         openSignatureView(
           `חתימה – ${entry.name}`,
           `${entry.action || ''} · ${employeeLabel(entry.employee)} · ${formatDateTime(entry.takenAt)}`,
-          entry.signature
+          entry.signatureFileId
         );
       });
 
@@ -1185,34 +1240,22 @@
     if (!closeBtn) return;
     if (closeBtn.dataset.close === 'signatureModal') closeSignatureView();
     if (closeBtn.dataset.close === 'confirmModal') closeConfirm();
+    if (closeBtn.dataset.close === 'passwordModal') closePasswordDialog();
   });
 
   // ---------- Logged-in user display ----------
-  try {
-    const session = JSON.parse(localStorage.getItem(SESSION_KEY)) || {};
-    const parts = [];
-    if (session.username) parts.push(session.username);
-    if (session.empCode) parts.push(`(קוד ${session.empCode})`);
-    if (parts.length) {
-      document.getElementById('headerUser').textContent = 'מחובר למערכת: ' + parts.join(' ');
-    }
-  } catch {}
+  const session = db.getSession() || {};
+  if (session.name) document.getElementById('headerUser').textContent = 'מחובר למערכת: ' + session.name;
 
   // ---------- Logout ----------
-  document.getElementById('headerLogoutBtn').addEventListener('click', () => {
-    try { localStorage.removeItem(SESSION_KEY); } catch {}
-    location.replace('login.html');
-  });
+  document.getElementById('headerLogoutBtn').addEventListener('click', () => db.logout());
 
-  // ---------- Live refresh ----------
-  // Pick up changes made by employees (another tab on this device)
-  window.addEventListener('storage', (e) => {
-    if (e.key === STORAGE_KEY) render();
-  });
+  // ---------- Live refresh: pick up the stations' changes ----------
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') render();
+    if (document.visibilityState === 'visible') reload();
   });
-  setInterval(render, 15 * 1000);
+  setInterval(() => { if (document.visibilityState === 'visible') reload(); }, 30 * 1000);
 
   render();
+  reload();
 })();

@@ -10,7 +10,7 @@
     // Entry point: employees go to the dashboard, managers to the admin side, everyone else to login.
     try {
       const s = JSON.parse(localStorage.getItem('tms.session.v1'));
-      location.replace(s ? (s.role === 'manager' ? 'admin.html' : 'dashboard.html') : 'login.html');
+      location.replace(s && s.token ? (s.role === 'manager' ? 'admin.html' : 'dashboard.html') : 'login.html');
     } catch {
       location.replace('login.html');
     }
