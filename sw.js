@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tms-v53';
+const CACHE_NAME = 'tms-v54';
 const ASSETS = [
   './',
   './index.html',
@@ -8,6 +8,7 @@ const ASSETS = [
   './styles.css',
   './app.js',
   './admin.js',
+  './db.js',
   './manifest.json',
   './images/icon-Terminal%20management%20system.webp',
   './images/logo-Terminal%20management%20system.webp',
@@ -59,7 +60,8 @@ self.addEventListener('fetch', (event) => {
         return response;
       })
       .catch(() =>
-        caches.match(event.request).then((cached) => cached || caches.match('./dashboard.html'))
+        caches.match(event.request).then((cached) =>
+          cached || (event.request.mode === 'navigate' ? caches.match('./dashboard.html') : undefined))
       )
   );
 });

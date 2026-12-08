@@ -16,7 +16,7 @@
     // Already logged in? Go straight to the right side of the system.
     try {
       const s = JSON.parse(localStorage.getItem('tms.session.v1'));
-      if (s) location.replace(s.role === 'manager' ? 'admin.html' : 'dashboard.html');
+      if (s && s.token) location.replace(s.role === 'manager' ? 'admin.html' : 'dashboard.html');
     } catch {}
   </script>
 </head>
@@ -60,34 +60,12 @@
           קוד מחלקה
           <span class="password-field">
             <input type="text" id="loginEmpCode" inputmode="numeric" autocomplete="off" maxlength="20" placeholder="לדוגמה: 12345" />
-            <button type="button" id="scanEmpBtn" class="toggle-password" aria-label="סריקת ברקוד של קוד המחלקה" title="סריקת ברקוד של קוד המחלקה">
-              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <rect x="2" y="5" width="2" height="14"/>
-                <rect x="5.5" y="5" width="1" height="14"/>
-                <rect x="8" y="5" width="2.5" height="14"/>
-                <rect x="12" y="5" width="1" height="14"/>
-                <rect x="14.5" y="5" width="2" height="14"/>
-                <rect x="18" y="5" width="1" height="14"/>
-                <rect x="20.5" y="5" width="1.5" height="14"/>
-              </svg>
-            </button>
           </span>
         </label>
         <label id="usernameField" class="hidden">
           שם משתמש
           <span class="password-field">
             <input type="text" id="loginUsername" autocomplete="username" maxlength="40" placeholder="הזן שם משתמש" />
-            <button type="button" id="scanLoginBtn" class="toggle-password" aria-label="סריקת שם משתמש וסיסמה" title="סריקת שם משתמש וסיסמה">
-              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <rect x="2" y="5" width="2" height="14"/>
-                <rect x="5.5" y="5" width="1" height="14"/>
-                <rect x="8" y="5" width="2.5" height="14"/>
-                <rect x="12" y="5" width="1" height="14"/>
-                <rect x="14.5" y="5" width="2" height="14"/>
-                <rect x="18" y="5" width="1" height="14"/>
-                <rect x="20.5" y="5" width="1.5" height="14"/>
-              </svg>
-            </button>
           </span>
         </label>
         <label>
@@ -111,60 +89,40 @@
     </div>
   </div>
 
-  <!-- Credentials scan modal -->
-  <div id="loginScanModal" class="modal hidden">
-    <div class="modal-content scan-content">
-      <button type="button" class="modal-close" id="loginScanClose" aria-label="סגור">×</button>
-      <h2 id="loginScanTitle">סריקת פרטי התחברות</h2>
-      <div class="scan-viewfinder">
-        <video id="loginScanVideo" class="scan-video hidden" autoplay playsinline muted></video>
-        <span class="scan-corner tl"></span>
-        <span class="scan-corner tr"></span>
-        <span class="scan-corner bl"></span>
-        <span class="scan-corner br"></span>
-        <div id="loginScanFallback" class="scan-barcode" aria-hidden="true"></div>
-        <div class="scan-line"></div>
-      </div>
-      <p id="loginScanHint" class="scan-hint">סרוק את הברקוד או קוד ה-QR שעל תג המנהל</p>
-    </div>
-  </div>
-
+  <script src="db.js"></script>
   <script>
     (() => {
       'use strict';
-      const SESSION_KEY = 'tms.session.v1';
-
-      // Predefined manager accounts
-      const MANAGERS = [
-        { empCode: '123456', username: 'NovlogAd', password: 'novolog@2026' },
-      ];
       const loginForm = document.getElementById('loginForm');
       const empCode = document.getElementById('loginEmpCode');
       const username = document.getElementById('loginUsername');
       const password = document.getElementById('loginPassword');
       const loginError = document.getElementById('loginError');
+      const loginBtn = loginForm.querySelector('.login-btn');
       const togglePassword = document.getElementById('togglePassword');
       const roleEmployee = document.getElementById('roleEmployee');
       const roleManager = document.getElementById('roleManager');
-      let role = 'employee';
-
       const usernameField = document.getElementById('usernameField');
       const empCodeField = document.getElementById('empCodeField');
-      const scanLoginBtn = document.getElementById('scanLoginBtn');
+      let role = 'station';
 
       function selectRole(newRole) {
         role = newRole;
-        roleEmployee.classList.toggle('selected', role === 'employee');
+        roleEmployee.classList.toggle('selected', role === 'station');
         roleManager.classList.toggle('selected', role === 'manager');
-        roleEmployee.setAttribute('aria-pressed', role === 'employee');
+        roleEmployee.setAttribute('aria-pressed', role === 'station');
         roleManager.setAttribute('aria-pressed', role === 'manager');
-        // Employees: code + password. Managers: username + password (+ scan icon)
-        usernameField.classList.toggle('hidden', role === 'employee');
+        usernameField.classList.toggle('hidden', role === 'station');
         empCodeField.classList.toggle('hidden', role === 'manager');
         loginError.classList.add('hidden');
       }
 
-      roleEmployee.addEventListener('click', () => selectRole('employee'));
+      function showError(text) {
+        loginError.textContent = text;
+        loginError.classList.remove('hidden');
+      }
+
+      roleEmployee.addEventListener('click', () => selectRole('station'));
       roleManager.addEventListener('click', () => selectRole('manager'));
 
       togglePassword.addEventListener('click', () => {
@@ -173,157 +131,29 @@
         togglePassword.classList.toggle('showing', show);
       });
 
-      loginForm.addEventListener('submit', (e) => {
+      loginForm.addEventListener('submit', async (e) => {
         e.preventDefault();
         const code = empCode.value.trim();
         const user = username.value.trim();
         const pass = password.value.trim();
         if (!pass || (role === 'manager' ? !user : !code)) {
-          loginError.textContent = 'יש למלא את כל השדות';
-          loginError.classList.remove('hidden');
+          showError('יש למלא את כל השדות');
           return;
         }
-        let manager = null;
-        if (role === 'manager') {
-          manager = MANAGERS.find((m) => m.username === user && m.password === pass);
-          if (!manager) {
-            loginError.textContent = 'פרטי ההתחברות של המנהל שגויים';
-            loginError.classList.remove('hidden');
-            return;
-          }
-        }
-        let employeeName = '';
-        if (role === 'employee') {
-          // An employee marked inactive by a manager cannot log in;
-          // a known employee gets their name from the employees list
-          try {
-            const st = JSON.parse(localStorage.getItem('terminalManagementSystem.v1')) || {};
-            const emps = Array.isArray(st.employees) ? st.employees : [];
-            const emp = emps.find((x) => x.code === code);
-            if (emp && emp.active === false) {
-              loginError.textContent = 'המחלקה אינה פעילה במערכת – יש לפנות למנהל';
-              loginError.classList.remove('hidden');
-              return;
-            }
-            if (emp && emp.name) employeeName = emp.name;
-          } catch {}
-        }
         loginError.classList.add('hidden');
+        loginBtn.disabled = true;
+        const label = loginBtn.textContent;
+        loginBtn.textContent = 'מתחבר…';
         try {
-          localStorage.setItem(SESSION_KEY, JSON.stringify({
-            empCode: role === 'manager' ? (manager ? manager.empCode : '') : code,
-            username: role === 'manager' ? user : employeeName,
-            role,
-            loginAt: new Date().toISOString(),
-          }));
-        } catch {}
-        location.replace(role === 'manager' ? 'admin.html' : 'dashboard.html');
-      });
-
-      // ---------- Barcode scanning (manager badge / employee code) ----------
-      const loginScanModal = document.getElementById('loginScanModal');
-      const loginScanVideo = document.getElementById('loginScanVideo');
-      const loginScanFallback = document.getElementById('loginScanFallback');
-      const loginScanHint = document.getElementById('loginScanHint');
-      const loginScanTitle = document.getElementById('loginScanTitle');
-      const loginScanClose = document.getElementById('loginScanClose');
-      const scanEmpBtn = document.getElementById('scanEmpBtn');
-      let scanStream = null;
-      let scanDetectTimer = null;
-      let scanSimTimer = null;
-      let scanMode = 'manager'; // 'manager' | 'employee'
-
-      const SCAN_TEXTS = {
-        manager: {
-          title: 'סריקת פרטי התחברות',
-          hint: 'סרוק את הברקוד או קוד ה-QR שעל תג המנהל',
-          sim: 'NovlogAd|novolog@2026',
-        },
-        employee: {
-          title: 'סריקת קוד מחלקה',
-          hint: 'סרוק את הברקוד של המחלקה',
-          sim: '12345',
-        },
-      };
-
-      function stopLoginScan() {
-        clearInterval(scanDetectTimer);
-        clearTimeout(scanSimTimer);
-        scanDetectTimer = null;
-        scanSimTimer = null;
-        if (scanStream) {
-          scanStream.getTracks().forEach((t) => t.stop());
-          scanStream = null;
+          await TMS_DB.login(role === 'manager'
+            ? { role, username: user, password: pass }
+            : { role, code, password: pass });
+          location.replace(role === 'manager' ? 'admin.html' : 'dashboard.html');
+        } catch (err) {
+          showError(err.message);
+          loginBtn.disabled = false;
+          loginBtn.textContent = label;
         }
-        loginScanVideo.srcObject = null;
-      }
-
-      function closeLoginScan() {
-        stopLoginScan();
-        loginScanModal.classList.add('hidden');
-      }
-
-      // Manager code content: "username|password" (also supports ; , : or a new line).
-      // Employee code content: the employee code itself.
-      function applyScannedCredentials(raw) {
-        const parts = String(raw).split(/[|;,:\n]/).map((p) => p.trim()).filter(Boolean);
-        if (!parts.length) return false;
-        if (scanMode === 'employee') {
-          empCode.value = parts[0];
-        } else {
-          username.value = parts[0];
-          if (parts[1]) password.value = parts[1];
-        }
-        closeLoginScan();
-        loginError.classList.add('hidden');
-        return true;
-      }
-
-      async function openLoginScan(mode) {
-        scanMode = mode;
-        loginScanTitle.textContent = SCAN_TEXTS[scanMode].title;
-        loginScanModal.classList.remove('hidden');
-        stopLoginScan();
-
-        let cameraOn = false;
-        if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-          try {
-            scanStream = await navigator.mediaDevices.getUserMedia({
-              video: { facingMode: 'environment' },
-              audio: false,
-            });
-            loginScanVideo.srcObject = scanStream;
-            cameraOn = true;
-          } catch {}
-        }
-        loginScanVideo.classList.toggle('hidden', !cameraOn);
-        loginScanFallback.classList.toggle('hidden', cameraOn);
-
-        if (cameraOn && 'BarcodeDetector' in window) {
-          loginScanHint.textContent = SCAN_TEXTS[scanMode].hint;
-          const detector = new BarcodeDetector();
-          scanDetectTimer = setInterval(async () => {
-            if (!scanStream || loginScanVideo.readyState < 2) return;
-            try {
-              const codes = await detector.detect(loginScanVideo);
-              if (codes.length && codes[0].rawValue) applyScannedCredentials(codes[0].rawValue);
-            } catch {}
-          }, 350);
-        } else if (cameraOn) {
-          // Camera works but no barcode decoding in this browser – simulate (demo)
-          loginScanHint.textContent = SCAN_TEXTS[scanMode].hint;
-          scanSimTimer = setTimeout(() => applyScannedCredentials(SCAN_TEXTS[scanMode].sim), 2600);
-        } else {
-          loginScanHint.textContent = 'לא נמצאה מצלמה – מדמה סריקה...';
-          scanSimTimer = setTimeout(() => applyScannedCredentials(SCAN_TEXTS[scanMode].sim), 2200);
-        }
-      }
-
-      scanLoginBtn.addEventListener('click', () => openLoginScan('manager'));
-      scanEmpBtn.addEventListener('click', () => openLoginScan('employee'));
-      loginScanClose.addEventListener('click', closeLoginScan);
-      loginScanModal.addEventListener('click', (e) => {
-        if (e.target === loginScanModal) closeLoginScan();
       });
     })();
   </script>

@@ -16,7 +16,7 @@
     // Manager side: not logged in → login; employee → employee dashboard.
     try {
       const s = JSON.parse(localStorage.getItem('tms.session.v1'));
-      if (!s) location.replace('login.html');
+      if (!s || !s.token) location.replace('login.html');
       else if (s.role !== 'manager') location.replace('dashboard.html');
     } catch {
       location.replace('login.html');
@@ -197,11 +197,12 @@
         ייבוא מחלקות מאקסל
       </button>
       <input type="file" id="importEmpFileInput" accept=".xlsx,.xls,.csv,.txt" class="hidden" />
-      <p class="hint import-hint">קובץ Excel (xlsx) או CSV — עמודה ראשונה: שם המחלקה, עמודה שנייה: קוד מחלקה.</p>
+      <p class="hint import-hint">קובץ Excel (xlsx) או CSV — עמודה ראשונה: שם המחלקה, עמודה שנייה: קוד מחלקה, עמודה שלישית: סיסמה.</p>
 
       <form id="addEmployeeForm" class="emp-add-form">
         <input type="text" id="newEmpName" placeholder="שם המחלקה" maxlength="40" />
         <input type="text" id="newEmpCode" placeholder="קוד מחלקה" inputmode="numeric" maxlength="20" />
+        <input type="text" id="newEmpPassword" placeholder="סיסמת התחברות" maxlength="40" autocomplete="off" />
         <button type="submit" class="primary-btn emp-add-btn">הוסף</button>
       </form>
       <p id="empStatus" class="import-status hidden"></p>
@@ -220,7 +221,7 @@
           <tbody id="employeesTbody"></tbody>
         </table>
       </div>
-      <p id="emptyEmployees" class="empty hidden">אין מחלקות ברשימה. ייבא קובץ אקסל, הוסף מחלקה ידנית, או שמחלקות יתווספו אוטומטית עם הפעילות הראשונה שלהן.</p>
+      <p id="emptyEmployees" class="empty hidden">אין מחלקות ברשימה. ייבא קובץ אקסל או הוסף מחלקה ידנית.</p>
     </section>
   </main>
 
@@ -301,6 +302,7 @@
     </div>
   </div>
 
+  <script src="db.js"></script>
   <script src="admin.js"></script>
 </body>
 </html>
